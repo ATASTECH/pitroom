@@ -109,7 +109,7 @@ const PROMPTS: Prompt[] = [
 ];
 
 /** How the skills' CLI commands map to this server's tools, put before a skill served as a prompt. */
-const TOOL_MAP =
+export const TOOL_MAP =
   'Through this MCP server the `pitroom` commands below are tools: `pitroom run` is pitroom_run (`-i` is mode "isolate", `-w` mode "write", `--continue` is continue, `--verify` is verify), ' +
   '`pitroom crew` is pitroom_run with tasks, `pitroom wait` pitroom_wait, `pitroom show`/`status` pitroom_show, `pitroom review` pitroom_review, `pitroom audit` pitroom_audit, ' +
   '`pitroom apply`/`discard`/`revert`/`stop` the tools of those names, `pitroom history`/`ls`/`models`/`doctor` pitroom_info. With a shell the commands work as well.';

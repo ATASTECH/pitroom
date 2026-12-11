@@ -130,7 +130,7 @@ Env: PITROOM_WORKER, PITROOM_MODEL, PITROOM_FALLBACK="t1,t2", PITROOM_TIMEOUT, P
      PITROOM_VERIFY_FIX, PITROOM_MAX_COST, PITROOM_REPO_MAP, PITROOM_REPO_MAP_TOKENS, PITROOM_<WORKER>_BIN
 Config: ~/.config/pitroom/config.json (worker, fallback, models, tiers, timeout, primary, price, link, web, maxParallel, audit, readIn, cacheDays,
         countRateLimits, mcpDash, notify, notifyCommand, notifyAfter, workerPrices, priceFeed, priceFeedUrl, priceFeedHours,
-        auditFix, auditFocus, budgetDaily, rankWorkers, verifyFix, maxCost, repoMap, repoMapTokens)`;
+        auditFix, auditFocus, budgetDaily, rankWorkers, verifyFix, maxCost, repoMap, repoMapTokens, mcpSkills)`;
 
 type Command = (p: ReturnType<typeof parse>) => number | Promise<number>;
 

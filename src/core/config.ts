@@ -66,6 +66,8 @@ export interface PitroomConfig {
   maxCost?: number;
   /** Put a map of the project (files by folder, the names each declares) in a new run's prompt (default false; PITROOM_REPO_MAP=1; --map, --no-map). */
   repoMap?: boolean;
+  /** Serve the skills over MCP (Skills extension): auto = those not installed on this machine, on, off. */
+  mcpSkills?: string;
   /** The map's budget in tokens, 300 to 8000 (default 1500; PITROOM_REPO_MAP_TOKENS): a big project gets an overview, detailed where the task is. */
   repoMapTokens?: number;
 }
@@ -102,6 +104,7 @@ const SCHEMA: Record<keyof PitroomConfig, 'string' | 'string[]' | 'boolean' | 'n
   verifyFix: 'number',
   maxCost: 'number',
   repoMap: 'boolean',
+  mcpSkills: 'string',
   repoMapTokens: 'number',
 };
 
@@ -213,6 +216,7 @@ const flag01 = (v: string | undefined): boolean | undefined => {
   return t === undefined || t === '' ? undefined : ['1', 'true', 'on', 'yes'].includes(t) ? true : ['0', 'false', 'off', 'no'].includes(t) ? false : undefined;
 };
 
+const mcpSkills = (v: unknown) => (v === 'auto' || v === 'on' || v === 'off' ? v : undefined);
 const readIn = (v: unknown) => (v === 'auto' || v === 'snapshot' || v === 'project' ? v : undefined);
 
 const list = (s: string | undefined) => s?.split(',').map((x) => x.trim()).filter(Boolean);
@@ -262,6 +266,7 @@ export function effective(flags: { worker?: string; model?: string; timeout?: st
     verifyFix: setting<number>(undefined, fixRounds(e.PITROOM_VERIFY_FIX), fixRounds(c.verifyFix), 1),
     maxCost: setting<number | undefined>(undefined, amount(e.PITROOM_MAX_COST), amount(c.maxCost), undefined),
     repoMap: setting<boolean>(undefined, flag01(e.PITROOM_REPO_MAP), c.repoMap, false),
+    mcpSkills: setting<string>(undefined, mcpSkills(e.PITROOM_MCP_SKILLS), mcpSkills(c.mcpSkills), 'auto'),
     repoMapTokens: setting<number>(undefined, mapTokens(e.PITROOM_REPO_MAP_TOKENS), mapTokens(c.repoMapTokens), 1500),
   };
 }

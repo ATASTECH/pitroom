@@ -17,6 +17,7 @@
 import readline from 'node:readline';
 import { VERSION } from '../core/run.js';
 import { RpcError, getPrompt, listPrompts, listResources, readResource, resourceTemplates } from './mcp-extras.js';
+import { SKILLS_EXTENSION, getSkill, isSkillUri, listSkills, readSkillFile, servesSkills } from './mcp-skills.js';
 import { type Ctx, type Json, ToolError } from './mcp-support.js';
 import { TASKS_EXTENSION, cancelTask, getTask, taskIdFor } from './mcp-tasks.js';
 import { TOOLS } from './mcp-tools.js';
@@ -145,7 +146,7 @@ async function dispatch(method: string, params: Json, ctx: Ctx, session: Session
       // no subscriptions/listen here: a stateless client asks again (resources/list is never cached)
       return {
         supportedVersions: STATELESS,
-        capabilities: { tools: { listChanged: false }, resources: {}, prompts: { listChanged: false }, extensions: { [TASKS_EXTENSION]: {} } },
+        capabilities: { tools: { listChanged: false }, resources: {}, prompts: { listChanged: false }, extensions: { [TASKS_EXTENSION]: {}, ...(servesSkills() ? { [SKILLS_EXTENSION]: {} } : {}) } },
         instructions: INSTRUCTIONS,
       };
     case 'tasks/get':
@@ -183,13 +184,17 @@ async function dispatch(method: string, params: Json, ctx: Ctx, session: Session
       return resourceTemplates();
     case 'resources/read':
       if (typeof params.uri !== 'string') throw new RpcError(-32602, '"uri" is required');
-      return readResource(params.uri, ctx);
+      return isSkillUri(params.uri) ? readSkillFile(params.uri) : readResource(params.uri, ctx);
     case 'resources/subscribe':
       subscribe(session, params.uri);
       return {};
     case 'resources/unsubscribe':
       unsubscribe(session, params.uri);
       return {};
+    case 'skills/list':
+      return listSkills();
+    case 'skills/get':
+      return getSkill(params.uri);
     case 'prompts/list':
       return listPrompts();
     case 'prompts/get':
@@ -202,7 +207,8 @@ async function dispatch(method: string, params: Json, ctx: Ctx, session: Session
 /** A stateless client's result: its `resultType`, the server's name, and for a list how long it may be kept. */
 function stamp(method: string, result: Json): Json {
   const out: Json = { resultType: 'complete', ...result, _meta: { ...metaOf(result), [`${META}serverInfo`]: SERVER_INFO } };
-  if (method in CACHE_MS) Object.assign(out, { ttlMs: CACHE_MS[method], cacheScope: 'private' });
+  // a result that says how long it keeps (a skill, the same for everyone) keeps that
+  if (method in CACHE_MS && !('ttlMs' in result)) Object.assign(out, { ttlMs: CACHE_MS[method], cacheScope: 'private' });
   return out;
 }
 
