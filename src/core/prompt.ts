@@ -39,7 +39,7 @@ OPEN ISSUES: risks, uncertainties, follow-ups, or "none".`;
 
 Rules:
 - ${rules.join('\n- ')}
-- Stay inside the task scope and the project directory.
+- Stay inside the task scope. Change files only inside the project directory; outside it, read only a file or folder the task names.
 - Never commit, push, reset, checkout, restore, stash, clean, rebase or merge, and never discard or overwrite uncommitted work you did not create.
 - Never read or reveal secrets (.env files, keys, tokens).
 - Delete a file only when the task explicitly asks for it, and name every file you delete under FILES CHANGED. Whether anything else should be deleted or overwritten is the primary agent's decision: propose it under OPEN ISSUES and leave the file alone.

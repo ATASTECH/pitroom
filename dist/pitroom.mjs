@@ -2151,7 +2151,9 @@ function majorVersion(output) {
   return m ? Number(m[1]) : void 0;
 }
 function classify6(message) {
-  if (/model not found|ModelNotFound|unknown model|no such model|deprecated/i.test(message)) return "model-unavailable";
+  if (/model not found|ModelNotFound|unknown model|no such model|deprecated|provider\.no-route|invalid model reference/i.test(message)) {
+    return "model-unavailable";
+  }
   if (/usage limit|session limit|rate.?limit|too many requests|\b429\b|quota|overloaded|\b50[23]\b|unavailable|capacity/i.test(message)) return "rate-limited";
   if (/provider\.auth|FreeTierError|free tier|unauthori[sz]ed|\b40[13]\b|api.?key|insufficient|credits?\b|billing|payment/i.test(message)) {
     return "auth";
@@ -5558,7 +5560,7 @@ OPEN ISSUES: risks, uncertainties, follow-ups, or "none".`;
 
 Rules:
 - ${rules.join("\n- ")}
-- Stay inside the task scope and the project directory.
+- Stay inside the task scope. Change files only inside the project directory; outside it, read only a file or folder the task names.
 - Never commit, push, reset, checkout, restore, stash, clean, rebase or merge, and never discard or overwrite uncommitted work you did not create.
 - Never read or reveal secrets (.env files, keys, tokens).
 - Delete a file only when the task explicitly asks for it, and name every file you delete under FILES CHANGED. Whether anything else should be deleted or overwritten is the primary agent's decision: propose it under OPEN ISSUES and leave the file alone.

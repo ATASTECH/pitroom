@@ -124,6 +124,8 @@ check('read outside the project: a file the task names by its full path', () => 
   const ok = r.meta?.state === 'done' && /lantern-81/.test(r.answer);
   // Pitroom grants Antigravity no reads outside the workspace on Windows (see docs/backends.md)
   if (!ok && backend === 'antigravity' && process.platform === 'win32') return { ok: 'skip', detail: `not granted on Windows, as documented: ${brief(r)}` };
+  // OpenCode's and Kilo's read profile refuses every directory outside the project (external_directory, see docs/backends.md)
+  if (!ok && ['opencode', 'kilo'].includes(backend)) return { ok: 'skip', detail: `refused by the profile, as documented: ${brief(r)}` };
   return { ok, detail: brief(r) };
 });
 

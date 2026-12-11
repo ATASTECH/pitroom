@@ -322,6 +322,13 @@ test('opencode: "Endpoint is unavailable" (HTTP 400) is a rate limit: the model 
   assert.equal(b.failure(run, '', 1).kind, 'rate-limited');
 });
 
+test('opencode v2.5: a retired model (provider.no-route) and a bad model name are "model not available", not a rate limit', () => {
+  const b = getBackend('opencode');
+  for (const error of ['Model unavailable: opencode/beam-free [provider.no-route]', 'Invalid model reference: no-such-model [unknown]']) {
+    assert.equal(b.failure({ ...b.parse(''), error }, '', 1).kind, 'model-unavailable', error);
+  }
+});
+
 test('gemini: a follow-up resumes by the session id (never an index or "latest", which are unsafe beside parallel workers)', () => {
   const b = getBackend('gemini');
   assert.equal(b.capabilities.resume, 'by-id');
