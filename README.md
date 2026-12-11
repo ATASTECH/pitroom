@@ -632,7 +632,7 @@ pitroom apply [run | -g NAME] · pitroom discard|revert [run] · pitroom stop [r
 pitroom ls [--running] [-g NAME] · pitroom clean [--days 14] [--yes]
 pitroom savings [--since 7d|30d|all] [--models] [--card file.svg] [--badge]
 pitroom models [worker] [--all] [--json]      models, effort levels, your costs, your usage
-pitroom statusline [--then CMD] · pitroom hook-card
+pitroom statusline [--then CMD] · pitroom hook-card · pitroom hook-stop
 pitroom doctor [--probe] · pitroom config · pitroom init [--model ID] [--fallback A,B] [--yes] [--force] · pitroom install [--copy] [--force] [--mcp [--client A,B] [--no-skills] [--dry-run]] · pitroom uninstall
 ```
 
@@ -668,10 +668,13 @@ Two settings make every delegation visible, whether or not the agent mentions it
 {
   "statusLine": { "type": "command", "command": "pitroom statusline --then 'your-own-statusline'" },
   "hooks": {
-    "PostToolUse": [{ "matcher": "Bash", "hooks": [{ "type": "command", "command": "pitroom hook-card", "timeout": 10 }] }]
+    "PostToolUse": [{ "matcher": "Bash", "hooks": [{ "type": "command", "command": "pitroom hook-card", "timeout": 10 }] }],
+    "Stop": [{ "hooks": [{ "type": "command", "command": "pitroom hook-stop", "timeout": 10 }] }]
   }
 }
 ```
+
+The **Stop hook** speaks to the agent, not to you: when it is about to end its turn while runs it started in this session are still going, or an isolated change of it is neither applied nor discarded, it is told so once per run, and keeps working or tells you (a run records the Claude Code session it was started from). It never blocks the turn, says nothing when the agent already waits for Pitroom in the background, and never speaks twice in a row. The plugin registers it too.
 
 The Claude Code and Codex **apps** show neither hook messages nor a status line. For them there are two things that need no setup:
 

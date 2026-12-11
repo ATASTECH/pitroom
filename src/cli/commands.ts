@@ -29,6 +29,7 @@ import { fill, loadTemplate } from '../core/templates.js';
 import { formatModels, modelTable } from '../core/models.js';
 import { dashCommand } from '../core/dash.js';
 import { archivedRun, historyFile, historyStats, importRuns, listHistory, openDb, readRunFile, recordRun } from '../core/history.js';
+import { stopReminder } from '../core/stop-hook.js';
 import { hookCards, statusLine } from '../core/ui.js';
 import { type RunOptions, applyRun, discardRun, execute, prepareRun, revertRun, startInBackground, stopRun } from '../core/run.js';
 import { MAX_RACE, formatRace, settleRace, startRace } from '../core/race.js';
@@ -599,6 +600,17 @@ export function cmdHookCard(): number {
     }
   } catch {
     // never block or clutter the host's tool call
+  }
+  return 0;
+}
+
+/** Claude Code's Stop hook: what this session left in Pitroom (runs still going, changes not applied), once. */
+export function cmdHookStop(): number {
+  try {
+    const reminder = stopReminder(readStdin());
+    if (reminder) console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: 'Stop', additionalContext: reminder } }));
+  } catch {
+    // never hold up or clutter the host's turn
   }
   return 0;
 }

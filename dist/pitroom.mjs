@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 // src/cli.ts
-import fs47 from "node:fs";
+import fs48 from "node:fs";
 
 // src/core/errors.ts
 var UserError = class extends Error {
@@ -4880,9 +4880,9 @@ function structure(lines) {
     const f = FENCE.exec(l);
     if (f) {
       fenced[i] = true;
-      const mark = f[1];
-      if (!open) open = mark;
-      else if (mark[0] === open[0] && mark.length >= open.length && !f[2].trim()) open = void 0;
+      const mark2 = f[1];
+      if (!open) open = mark2;
+      else if (mark2[0] === open[0] && mark2.length >= open.length && !f[2].trim()) open = void 0;
       return;
     }
     fenced[i] = !!open;
@@ -6071,6 +6071,10 @@ var escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 // src/core/run.ts
 var VERSION2 = true ? "0.29.0" : "0.0.0-dev";
+function agentSession() {
+  const id2 = process.env.CLAUDE_CODE_SESSION_ID;
+  return id2 && /^[\w-]{8,100}$/.test(id2) ? id2 : void 0;
+}
 function planWork(o) {
   if (!o.plan) return { task: o.task.trim(), tier: o.tier };
   if (o.continueFrom) throw new UserError("a follow-up continues its parent's task; drop --plan/--step");
@@ -6177,6 +6181,7 @@ function prepareRun(o) {
     parent: parent?.id,
     group: o.group ?? parent?.group ?? (work.plan ? planName(work.plan.file) : void 0),
     sessionId: parent?.sessionId,
+    agentSession: parent?.agentSession ?? agentSession(),
     files,
     link: parent?.link ?? o.link,
     timeoutSec: o.timeoutSec,
@@ -8533,7 +8538,7 @@ async function serveMcpHttp(opts) {
 
 // src/cli/commands.ts
 import { spawnSync as spawnSync14 } from "node:child_process";
-import fs45 from "node:fs";
+import fs46 from "node:fs";
 import path40 from "node:path";
 import { fileURLToPath as fileURLToPath5 } from "node:url";
 
@@ -9400,6 +9405,66 @@ function formatModels(t) {
   return out.join("\n");
 }
 
+// src/core/stop-hook.ts
+import fs45 from "node:fs";
+var RECENT2 = 200;
+var waitingPatch = (m) => m.mode === "isolate" && m.state === "done" && !!m.changes?.length && !m.applied && !m.discarded && !m.reviewOf && !m.auditOf;
+function mentioned(id2, reason) {
+  try {
+    return fs45.readFileSync(runFile(id2, "stop-reminded"), "utf8").split("\n").includes(reason);
+  } catch {
+    return false;
+  }
+}
+function mark(id2, reason) {
+  try {
+    fs45.appendFileSync(runFile(id2, "stop-reminded"), `${reason}
+`);
+  } catch {
+  }
+}
+function stopReminder(input) {
+  const event = JSON.parse(input);
+  const session = event.session_id;
+  if (!session || event.stop_hook_active) return "";
+  const waiting = (event.background_tasks ?? []).some((t) => t.server === "pitroom" || /\bpitroom\b/.test(`${t.command ?? ""} ${t.description ?? ""}`));
+  const going = [];
+  const patches = [];
+  const runs = [];
+  for (const id2 of listRunIds().slice(-RECENT2)) {
+    try {
+      runs.push(readMeta(id2));
+    } catch {
+    }
+  }
+  const followedUp = new Set(runs.map((m) => m.parent).filter(Boolean));
+  for (const m of runs) {
+    const id2 = m.id;
+    if (m.agentSession !== session) continue;
+    if (isActive(m.state) && isActive(freshMeta(id2).state)) {
+      if (!waiting && !mentioned(id2, "going")) going.push(m);
+    } else if (waitingPatch(m) && !followedUp.has(id2) && !mentioned(id2, "patch")) patches.push(m);
+  }
+  if (!going.length && !patches.length) return "";
+  const lines = ["Pitroom, before you end the turn:"];
+  if (going.length) {
+    const ids = going.map((m) => m.id);
+    lines.push(
+      `- ${ids.length === 1 ? "A run is" : `${ids.length} runs are`} still going: ${ids.join(", ")}. Their answers are not in yet. Wait for them (\`pitroom wait ${ids.join(" ")}\`, or pitroom_wait) if your answer needs them; otherwise tell the user they are running and how to collect them.`
+    );
+  }
+  for (const m of patches) {
+    const n = m.changes.length;
+    lines.push(
+      `- The isolated change of run ${m.id} (${n} file${n === 1 ? "" : "s"}) is neither applied nor discarded, and it does not reach the tree by itself. Review it (\`pitroom review ${m.id}\`), then apply or discard it, or tell the user it is waiting.`
+    );
+  }
+  lines.push("This is said once per run. If you already dealt with it, or chose to leave it, end the turn as you meant to.");
+  for (const m of going) mark(m.id, "going");
+  for (const m of patches) mark(m.id, "patch");
+  return lines.join("\n");
+}
+
 // src/core/race.ts
 import crypto16 from "node:crypto";
 var MAX_RACE = 5;
@@ -9583,10 +9648,10 @@ async function cmdReview(p) {
       writeMeta(meta);
     }
   } catch (e) {
-    fs45.rmSync(packageFile, { force: true });
+    fs46.rmSync(packageFile, { force: true });
     throw e;
   }
-  fs45.writeFileSync(runFile(meta.id, "package.md"), job.package);
+  fs46.writeFileSync(runFile(meta.id, "package.md"), job.package);
   return launch(p, meta);
 }
 async function cmdAudit(p) {
@@ -9701,7 +9766,7 @@ function cmdPlan(p) {
 }
 function cmdCrew(p) {
   const file2 = flag(p, "task-file");
-  let tasks = (file2 ? fs45.readFileSync(file2, "utf8").split(/^\s*---\s*$/m) : p.positional).map((t) => t.trim()).filter(Boolean);
+  let tasks = (file2 ? fs46.readFileSync(file2, "utf8").split(/^\s*---\s*$/m) : p.positional).map((t) => t.trim()).filter(Boolean);
   if (!tasks.length) throw new UserError('crew needs tasks: pitroom crew -g NAME "task 1" "task 2" (or --task-file with --- separators)');
   const over = p.flags.get("over");
   if (over) {
@@ -9938,7 +10003,7 @@ function sinceMs(s) {
   if (!m) throw new UserError("--since takes 7d, 30d, \u2026 or all");
   return Date.now() - Number(m[1]) * 864e5;
 }
-var readStdin = () => process.stdin.isTTY ? "" : fs45.readFileSync(0, "utf8");
+var readStdin = () => process.stdin.isTTY ? "" : fs46.readFileSync(0, "utf8");
 function cmdStatusline(p) {
   const input = readStdin();
   const lines = [];
@@ -9971,6 +10036,14 @@ ${cards}` }
   }
   return 0;
 }
+function cmdHookStop() {
+  try {
+    const reminder = stopReminder(readStdin());
+    if (reminder) console.log(JSON.stringify({ hookSpecificOutput: { hookEventName: "Stop", additionalContext: reminder } }));
+  } catch {
+  }
+  return 0;
+}
 function cmdModels(p) {
   const backend = p.positional[0];
   const table2 = modelTable({ backend, all: has(p, "all") });
@@ -9979,7 +10052,7 @@ function cmdModels(p) {
 }
 function cmdHookStart() {
   const script = path40.join(path40.dirname(path40.dirname(fileURLToPath5(import.meta.url))), "hooks", "session-start.mjs");
-  if (fs45.existsSync(script)) spawnSync14(process.execPath, [script], { stdio: ["ignore", "inherit", "ignore"], env: process.env });
+  if (fs46.existsSync(script)) spawnSync14(process.execPath, [script], { stdio: ["ignore", "inherit", "ignore"], env: process.env });
   return 0;
 }
 function cmdInit(p) {
@@ -10021,7 +10094,7 @@ function cmdSavings(p) {
   est. saved          ${usd(t.saved)}  (vs ${primaryPrice().name} list prices)`);
   const out = flag(p, "card");
   if (out) {
-    fs45.writeFileSync(out, card(t, period));
+    fs46.writeFileSync(out, card(t, period));
     console.log(`card written to ${path40.resolve(out)}`);
   }
   if (has(p, "badge")) console.log(`![pitroom](${badgeUrl(t)})`);
@@ -10064,7 +10137,7 @@ function cmdConfig(p) {
     console.log(JSON.stringify({ path: configPath(), settings: eff, warnings: warnings2 }, null, 2));
     return 0;
   }
-  console.log(`config file: ${configPath()}${fs45.existsSync(configPath()) ? "" : " (not present)"}`);
+  console.log(`config file: ${configPath()}${fs46.existsSync(configPath()) ? "" : " (not present)"}`);
   for (const [key, s] of Object.entries(eff)) {
     const v = Array.isArray(s.value) ? s.value.join(", ") || "\u2014" : s.value && typeof s.value === "object" ? Object.entries(s.value).map(([k, m]) => `${k}=${m}`).join(", ") || "\u2014" : s.value === void 0 ? key === "model" ? "the worker's default" : "\u2014" : String(s.value);
     console.log(`  ${key.padEnd(15)} ${v}  (${s.source})`);
@@ -10088,7 +10161,7 @@ function cmdClean(p) {
     const m = readMeta(id2);
     if (m.mode === "isolate" && !m.discarded && !m.applied) discardRun(m);
     recordRun(m);
-    fs45.rmSync(runDir(id2), { recursive: true, force: true });
+    fs46.rmSync(runDir(id2), { recursive: true, force: true });
   }
   const snapshots = prune(Date.now(), 0);
   console.log(`removed ${old.length} run(s)${snapshots ? ` and ${snapshots} read snapshot${snapshots === 1 ? "" : "s"}` : ""}; the history and the savings ledger are kept`);
@@ -10099,7 +10172,7 @@ var cmdDiscard = (p) => (console.log(discardRun(freshMeta(resolveRun(p.positiona
 
 // src/core/doctor.ts
 import { spawnSync as spawnSync15 } from "node:child_process";
-import fs46 from "node:fs";
+import fs47 from "node:fs";
 import os14 from "node:os";
 import path41 from "node:path";
 var MARK2 = { ok: () => green("\u2714"), warn: () => yellow("!"), fail: () => red("\u2718") };
@@ -10127,7 +10200,7 @@ function firstNodeOnPath() {
   for (const dir of (process.env.PATH ?? "").split(path41.delimiter).filter(Boolean)) {
     const file2 = path41.join(dir, process.platform === "win32" ? "node.exe" : "node");
     try {
-      if (!fs46.statSync(file2).isFile()) continue;
+      if (!fs47.statSync(file2).isFile()) continue;
     } catch {
       continue;
     }
@@ -10160,9 +10233,9 @@ function doctor9(probe2) {
   }
   add2(gitAvailable() ? "ok" : "warn", gitAvailable() ? "git available" : "git not found: --write/--isolate tracking disabled");
   const cfg = loadConfig();
-  add2(cfg.warnings.length ? "warn" : "ok", `config: ${configPath()}${fs46.existsSync(configPath()) ? "" : " (not present, defaults in use)"}`);
+  add2(cfg.warnings.length ? "warn" : "ok", `config: ${configPath()}${fs47.existsSync(configPath()) ? "" : " (not present, defaults in use)"}`);
   for (const w of cfg.warnings) add2("warn", w);
-  if (shimReady() && process.platform === "win32" && !fs46.existsSync(path41.join(shimDir(), "git.exe"))) {
+  if (shimReady() && process.platform === "win32" && !fs47.existsSync(path41.join(shimDir(), "git.exe"))) {
     add2("warn", "git guard shim ready as git.cmd only (no C# compiler of .NET Framework 4 to build git.exe): a program that starts git without a shell skips it, and PowerShell's unquoted & | < > reach git changed");
   } else if (shimReady()) add2("ok", "git guard shim ready");
   else if (process.platform === "win32") add2("warn", "git guard: the ref and push guard is on, but the git shim needs the sh.exe of Git for Windows next to git (not found), so a worker's `git add`, `restore` or `clean` is not blocked; prefer --isolate and check the patch before apply");
@@ -10296,12 +10369,12 @@ function liveProbe(target2) {
   } catch (e) {
     return { level: "fail", message: e.message };
   }
-  const scratch = readsOwnSnapshot(backend) ? fs46.mkdtempSync(path41.join(os14.tmpdir(), "pitroom-probe-")) : void 0;
+  const scratch = readsOwnSnapshot(backend) ? fs47.mkdtempSync(path41.join(os14.tmpdir(), "pitroom-probe-")) : void 0;
   const cwd = scratch ?? process.cwd();
   try {
     return probe(backend, target2, cwd);
   } finally {
-    if (scratch) fs46.rmSync(scratch, { recursive: true, force: true });
+    if (scratch) fs47.rmSync(scratch, { recursive: true, force: true });
   }
 }
 function probe(backend, target2, cwd) {
@@ -10358,7 +10431,7 @@ function skillChecks() {
     );
   }
   const launcher = launcherPath();
-  if (fs46.existsSync(launcher)) {
+  if (fs47.existsSync(launcher)) {
     const r = spawnSync15(launcher, ["--version"], { encoding: "utf8", timeout: 3e4, stdio: ["ignore", "pipe", "pipe"], shell: process.platform === "win32" });
     checks.push(
       r.status === 0 ? { level: "ok", message: `launcher ${launcher} \u2192 pitroom ${r.stdout.trim()}` } : { level: "fail", message: `launcher ${launcher} does not start: ${(r.stderr || r.stdout).trim().slice(0, 200)}` }
@@ -10370,12 +10443,12 @@ function skillChecks() {
 }
 function geminiExtensionInstalled() {
   const home3 = process.env.GEMINI_CLI_HOME ?? os14.homedir();
-  return fs46.existsSync(path41.join(home3, ".gemini", "extensions", "pitroom"));
+  return fs47.existsSync(path41.join(home3, ".gemini", "extensions", "pitroom"));
 }
 function pluginInstalled() {
   try {
     const f = path41.join(os14.homedir(), ".claude", "plugins", "installed_plugins.json");
-    const plugins = JSON.parse(fs46.readFileSync(f, "utf8")).plugins ?? {};
+    const plugins = JSON.parse(fs47.readFileSync(f, "utf8")).plugins ?? {};
     return Object.keys(plugins).some((k) => k.startsWith("pitroom@"));
   } catch {
     return false;
@@ -10394,14 +10467,14 @@ function superpowersActive() {
   }
   for (const base2 of [path41.join(os14.homedir(), ".agents", "skills"), path41.join(os14.homedir(), ".claude", "skills")]) {
     const dir = path41.join(base2, "using-superpowers");
-    if (fs46.existsSync(path41.join(dir, "SKILL.md"))) found.push(dir);
+    if (fs47.existsSync(path41.join(dir, "SKILL.md"))) found.push(dir);
   }
   return found;
 }
 function claudePlugins() {
   try {
     const f = path41.join(os14.homedir(), ".claude", "plugins", "installed_plugins.json");
-    return Object.keys(JSON.parse(fs46.readFileSync(f, "utf8")).plugins ?? {});
+    return Object.keys(JSON.parse(fs47.readFileSync(f, "utf8")).plugins ?? {});
   } catch {
     return [];
   }
@@ -10409,7 +10482,7 @@ function claudePlugins() {
 function claudePluginEnabled(key) {
   try {
     const f = path41.join(os14.homedir(), ".claude", "settings.json");
-    return JSON.parse(fs46.readFileSync(f, "utf8")).enabledPlugins?.[key] !== false;
+    return JSON.parse(fs47.readFileSync(f, "utf8")).enabledPlugins?.[key] !== false;
   } catch {
     return true;
   }
@@ -10418,7 +10491,7 @@ function codexPlugins() {
   const plugins = /* @__PURE__ */ new Map();
   let text;
   try {
-    text = fs46.readFileSync(path41.join(process.env.CODEX_HOME ?? path41.join(os14.homedir(), ".codex"), "config.toml"), "utf8");
+    text = fs47.readFileSync(path41.join(process.env.CODEX_HOME ?? path41.join(os14.homedir(), ".codex"), "config.toml"), "utf8");
   } catch {
     return plugins;
   }
@@ -10440,7 +10513,7 @@ function openCodePlugins() {
   const plugins = [];
   for (const name of ["opencode.json", "opencode.jsonc"]) {
     try {
-      const text = fs46.readFileSync(path41.join(dir, name), "utf8").replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, "");
+      const text = fs47.readFileSync(path41.join(dir, name), "utf8").replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, "");
       const list2 = JSON.parse(text).plugin;
       if (Array.isArray(list2)) plugins.push(...list2.filter((p) => typeof p === "string"));
     } catch {
@@ -10448,7 +10521,7 @@ function openCodePlugins() {
   }
   for (const folder of ["plugin", "plugins"]) {
     try {
-      for (const f of fs46.readdirSync(path41.join(dir, folder))) plugins.push(path41.join(dir, folder, f));
+      for (const f of fs47.readdirSync(path41.join(dir, folder))) plugins.push(path41.join(dir, folder, f));
     } catch {
     }
   }
@@ -10507,6 +10580,7 @@ Usage
   pitroom statusline [--then CMD]       status-bar line: running workers, savings this week (after CMD's)
   pitroom hook-card                     PostToolUse hook: a card after each Bash \`pitroom\` command
   pitroom hook-start                    SessionStart hook: introduces Pitroom to the agent (Codex; Claude Code uses its plugin)
+  pitroom hook-stop                     Stop hook (Claude Code): runs of the session still going, changes not applied, once
   pitroom prices [WORKER\u2026] [--refresh] [--json]   the price catalog (config "priceFeed"), the primary's price and the price each worker in use (or named) gets
   pitroom cooldown [--clear]            models that said "rate limited" and are skipped for a while (a quota used up);
                                         --clear tries them again
@@ -10588,7 +10662,7 @@ var COMMANDS = {
     if (port !== void 0 && !(/^\d+$/.test(port) && Number(port) <= 65535)) throw new UserError("--port takes a number from 0 to 65535 (0 picks a free one)");
     const dir = flag(p, "dir");
     if (dir !== void 0) {
-      if (!fs47.statSync(dir, { throwIfNoEntry: false })?.isDirectory()) throw new UserError(`-d ${dir}: no such directory`);
+      if (!fs48.statSync(dir, { throwIfNoEntry: false })?.isDirectory()) throw new UserError(`-d ${dir}: no such directory`);
       process.chdir(dir);
       process.env.PWD = process.cwd();
     }
@@ -10613,6 +10687,7 @@ var COMMANDS = {
   statusline: cmdStatusline,
   "hook-card": cmdHookCard,
   "hook-start": cmdHookStart,
+  "hook-stop": cmdHookStop,
   doctor: (p) => doctor9(has(p, "probe")),
   config: cmdConfig,
   init: cmdInit,

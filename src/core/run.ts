@@ -82,6 +82,12 @@ export interface RunOptions {
 }
 
 /** The worker's task. For --plan: the implementer template around one plan task. */
+/** The Claude Code session this run is started from (its Bash commands and MCP servers get the id), if any. */
+function agentSession(): string | undefined {
+  const id = process.env.CLAUDE_CODE_SESSION_ID;
+  return id && /^[\w-]{8,100}$/.test(id) ? id : undefined;
+}
+
 function planWork(o: RunOptions): { task: string; tier?: string; plan?: RunMeta['plan']; brief?: string } {
   if (!o.plan) return { task: o.task.trim(), tier: o.tier };
   if (o.continueFrom) throw new UserError("a follow-up continues its parent's task; drop --plan/--step");
@@ -205,6 +211,7 @@ export function prepareRun(o: RunOptions): RunMeta {
     parent: parent?.id,
     group: o.group ?? parent?.group ?? (work.plan ? planName(work.plan.file) : undefined),
     sessionId: parent?.sessionId,
+    agentSession: parent?.agentSession ?? agentSession(),
     files,
     link: parent?.link ?? o.link,
     timeoutSec: o.timeoutSec,

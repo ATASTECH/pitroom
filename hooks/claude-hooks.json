@@ -11,6 +11,17 @@
           }
         ]
       }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/dist/pitroom.mjs\" hook-stop",
+            "timeout": 10
+          }
+        ]
+      }
     ]
   }
 }

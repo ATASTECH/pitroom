@@ -43,6 +43,8 @@ export interface RunMeta {
   parent?: string;
   group?: string; // runs started together (`pitroom crew`, `--group`)
   sessionId?: string;
+  /** The coding agent's session that started the run (Claude Code's CLAUDE_CODE_SESSION_ID): its Stop hook asks after it. */
+  agentSession?: string;
   files: string[];
   link: string[];
   timeoutSec: number;
