@@ -3019,14 +3019,14 @@ function diffTrees(root, a, b) {
   const parts = must(root, [...DIFF, "--name-status", "-z", a, b]).split("\0").filter(Boolean);
   for (let i = 0; i + 1 < parts.length; i += 2) changes.push({ status: parts[i], path: parts[i + 1] });
   let insertions = 0;
-  let deletions = 0;
+  let deletions2 = 0;
   for (const line of must(root, [...DIFF, "--numstat", a, b]).split("\n")) {
     const [ins, del] = line.split("	");
     if (ins && ins !== "-") insertions += Number(ins);
-    if (del && del !== "-") deletions += Number(del);
+    if (del && del !== "-") deletions2 += Number(del);
   }
   const patch = must(root, [...DIFF, "--binary", "--full-index", a, b]);
-  return { changes, stats: { files: changes.length, insertions, deletions }, patch };
+  return { changes, stats: { files: changes.length, insertions, deletions: deletions2 }, patch };
 }
 function createIsolatedCopy(root, tree, dest) {
   const objects = path14.join(path14.resolve(root, must(root, ["rev-parse", "--git-common-dir"]).trim()), "objects");
@@ -7226,6 +7226,78 @@ async function cancelTask(taskId) {
   return {};
 }
 
+// src/cli/mcp-confirm.ts
+import crypto11 from "node:crypto";
+var KEY = "confirmDelete";
+var SHOWN = 10;
+function pending(run2, group) {
+  if (group) {
+    return groupIds(group).map((id2) => freshMeta(id2)).filter((m2) => m2.mode === "isolate" && m2.state === "done" && m2.changes?.length && !m2.applied && !m2.discarded);
+  }
+  const m = freshMeta(resolveRun(run2));
+  return m.mode === "isolate" && !m.applied && m.changes?.length ? [m] : [];
+}
+var deletions = (runs) => runs.flatMap((m) => (m.changes ?? []).filter((c) => c.status === "D").map((c) => ({ run: m.id, path: c.path })));
+var digest = (runs, files) => `apply-delete:${crypto11.createHash("sha256").update(JSON.stringify([runs.map((m) => m.id), files])).digest("hex").slice(0, 32)}`;
+function question(runs, files) {
+  const list2 = files.slice(0, SHOWN).map((f) => `  ${f.path}`).join("\n") + (files.length > SHOWN ? `
+  \u2026 and ${files.length - SHOWN} more` : "");
+  const n = `${files.length} file${files.length === 1 ? "" : "s"}`;
+  const head = runs.length === 1 ? `Apply run ${runs[0].id}? It deletes ${n}:` : `Apply the ${runs.length} runs of the group? They delete ${n}:`;
+  const task = runs.length === 1 ? `
+
+The run's task: "${runs[0].task.slice(0, 120)}"` : "";
+  const message = `${head}
+${list2}${task}
+
+Accept applies the change with these deletions; Decline leaves your tree as it is.`;
+  return {
+    text: "",
+    input: {
+      state: digest(runs, files),
+      requests: {
+        [KEY]: {
+          method: "elicitation/create",
+          params: {
+            mode: "form",
+            message,
+            requestedSchema: { type: "object", properties: {} }
+          }
+        }
+      }
+    }
+  };
+}
+async function applyWithConsent(run2, group, ctx) {
+  let runs;
+  try {
+    runs = pending(run2, group);
+  } catch {
+    return void 0;
+  }
+  const files = deletions(runs);
+  if (!files.length) return void 0;
+  const answer = ctx.input?.responses?.[KEY];
+  if (!answer || ctx.input?.state !== digest(runs, files)) return question(runs, files);
+  if (answer.action !== "accept") {
+    const why2 = answer.action === "decline" ? "declined" : "dismissed the question (or the client could not show it)";
+    return { text: `Nothing was applied: the user ${why2}. The change deletes ${files.length} file${files.length === 1 ? "" : "s"}; leave it, discard it, or continue the run without the deletions.`, isError: true };
+  }
+  const out = [];
+  for (const m of runs) {
+    const r = await pit(["apply", m.id, "--allow-delete"], 12e4, ctx.signal);
+    const res = asResult(r);
+    out.push(res.text);
+    if (r.code !== 0) {
+      const rest = runs.slice(runs.indexOf(m) + 1).map((x) => x.id);
+      if (rest.length) out.push(`not applied yet: ${rest.join(" ")}`);
+      return { text: out.join("\n"), isError: true };
+    }
+  }
+  return { text: `The user allowed the deletions.
+${out.join("\n")}` };
+}
+
 // src/cli/mcp-tools.ts
 var WORKER_PROPS = {
   worker: { type: "string", description: 'Worker "backend[:model]", e.g. "opencode", "claude:haiku".' },
@@ -7442,6 +7514,10 @@ var TOOLS2 = [
       const run2 = str2(a, "run");
       if (!run2 && !group) throw new ToolError('give "run" or "group"');
       if (run2 && group) throw new ToolError('give "run" or "group", not both');
+      if (ctx.input && !bool(a, "allowDelete")) {
+        const asked = await applyWithConsent(run2, group, ctx);
+        if (asked) return asked;
+      }
       return plain(["apply", ...group ? ["-g", group] : [run2], ...bool(a, "allowDelete") ? ["--allow-delete"] : []], ctx, 12e4);
     }
   },
@@ -7600,16 +7676,26 @@ function requestVersion(params) {
   const v = params && typeof params === "object" ? metaOf(params)[`${META}protocolVersion`] : void 0;
   return typeof v === "string" ? v : void 0;
 }
-function takesTasks(params) {
+var clientCaps = (params) => {
   const caps = metaOf(params)[`${META}clientCapabilities`];
-  const ext = caps && typeof caps === "object" ? caps.extensions : void 0;
+  return caps && typeof caps === "object" && !Array.isArray(caps) ? caps : {};
+};
+function takesTasks(params) {
+  const ext = clientCaps(params).extensions;
   return !!ext && typeof ext === "object" && TASKS_EXTENSION in ext;
+}
+function inputFor(params) {
+  const e = clientCaps(params).elicitation;
+  if (!e || typeof e !== "object" || Object.keys(e).length && !("form" in e)) return void 0;
+  const responses = params.inputResponses && typeof params.inputResponses === "object" && !Array.isArray(params.inputResponses) ? params.inputResponses : void 0;
+  return { responses, state: typeof params.requestState === "string" ? params.requestState : void 0 };
 }
 function contextFor(params, abort, notify) {
   const token = progressToken(params);
   let n = 0;
   return {
     tasks: requestVersion(params) !== void 0 && takesTasks(params),
+    input: requestVersion(params) !== void 0 ? inputFor(params) : void 0,
     signal: abort.signal,
     progress: (message) => {
       if (token === void 0 || abort.signal.aborted) return;
@@ -7651,6 +7737,7 @@ async function dispatch(method, params, ctx, session) {
       const args = params.arguments && typeof params.arguments === "object" && !Array.isArray(params.arguments) ? params.arguments : {};
       try {
         const r = await tool.call(args, ctx);
+        if (r.input) return { resultType: "input_required", inputRequests: r.input.requests, requestState: r.input.state };
         if (r.task) {
           const task = await getTask(taskIdFor(r.task), ctx.signal);
           return task.status === "completed" ? task.result : { ...task, resultType: "task" };
@@ -7742,7 +7829,7 @@ async function serveMcp() {
   const session = newSession();
   session.push = send2;
   const rl = readline.createInterface({ input: process.stdin });
-  const pending = /* @__PURE__ */ new Set();
+  const pending2 = /* @__PURE__ */ new Set();
   const handleLine = async (line) => {
     let parsed;
     try {
@@ -7757,24 +7844,24 @@ async function serveMcp() {
   rl.on("line", (line) => {
     if (!line.trim()) return;
     const p = handleLine(line).catch((e) => log(String(e.stack ?? e)));
-    pending.add(p);
-    void p.finally(() => pending.delete(p));
+    pending2.add(p);
+    void p.finally(() => pending2.delete(p));
   });
   await new Promise((resolve2) => rl.once("close", resolve2));
   unwatch(session);
-  await Promise.allSettled([...pending]);
+  await Promise.allSettled([...pending2]);
   return 0;
 }
 
 // src/cli/mcp-http.ts
-import crypto12 from "node:crypto";
+import crypto13 from "node:crypto";
 import fs37 from "node:fs";
 import http2 from "node:http";
 import path33 from "node:path";
 
 // src/core/dash.ts
 import { spawn as spawn6 } from "node:child_process";
-import crypto11 from "node:crypto";
+import crypto12 from "node:crypto";
 import fs36 from "node:fs";
 import http from "node:http";
 import path32 from "node:path";
@@ -8065,7 +8152,7 @@ var HEADERS = {
   "x-content-type-options": "nosniff",
   "referrer-policy": "no-referrer",
   // Own files only, plus the hash of the one inline theme script; styles may be inline (the components position popups with them).
-  "content-security-policy": `default-src 'none'; script-src 'self' 'sha256-${crypto11.createHash("sha256").update(THEME_SCRIPT).digest("base64")}'; style-src 'self' 'unsafe-inline'; img-src data:; connect-src 'self'; base-uri 'none'; form-action 'none'`
+  "content-security-policy": `default-src 'none'; script-src 'self' 'sha256-${crypto12.createHash("sha256").update(THEME_SCRIPT).digest("base64")}'; style-src 'self' 'unsafe-inline'; img-src data:; connect-src 'self'; base-uri 'none'; form-action 'none'`
 };
 var ASSETS = { "/assets/app.js": "text/javascript; charset=utf-8", "/assets/app.css": "text/css; charset=utf-8" };
 var assetsDir = () => fileURLToPath4(new URL("./ui/", import.meta.url));
@@ -8093,7 +8180,7 @@ function handler(touch2, token) {
   const act = (req, res, pathname) => {
     req.resume();
     const given = Buffer.from(String(req.headers["x-pitroom-token"] ?? ""));
-    if (given.length !== tokenBuf.length || !crypto11.timingSafeEqual(given, tokenBuf)) return json(res, 403, { error: "forbidden" });
+    if (given.length !== tokenBuf.length || !crypto12.timingSafeEqual(given, tokenBuf)) return json(res, 403, { error: "forbidden" });
     if (req.headers.origin !== `http://${req.headers.host}`) return json(res, 403, { error: "forbidden origin" });
     const g = /^\/api\/group\/([^/]+)\/(stop|discard)$/.exec(pathname);
     if (g) {
@@ -8184,7 +8271,7 @@ function handler(touch2, token) {
 }
 function startDash(opts) {
   let lastRequest = Date.now();
-  const server = http.createServer(handler(() => lastRequest = Date.now(), crypto11.randomBytes(24).toString("hex")));
+  const server = http.createServer(handler(() => lastRequest = Date.now(), crypto12.randomBytes(24).toString("hex")));
   return new Promise((resolve2, reject) => {
     server.once("error", reject);
     server.listen(opts.port, "127.0.0.1", () => {
@@ -8320,7 +8407,7 @@ function mcpToken() {
   let token = readToken(file2);
   if (!token) {
     fs37.mkdirSync(path33.dirname(file2), { recursive: true });
-    token = crypto12.randomBytes(32).toString("hex");
+    token = crypto13.randomBytes(32).toString("hex");
     try {
       fs37.writeFileSync(file2, `${token}
 `, { mode: 384, flag: "wx" });
@@ -8338,9 +8425,9 @@ function mcpToken() {
 }
 var LOCAL_ORIGIN = /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i;
 var sameSecret = (given, token) => {
-  const a = crypto12.createHash("sha256").update(given).digest();
-  const b = crypto12.createHash("sha256").update(token).digest();
-  return crypto12.timingSafeEqual(a, b);
+  const a = crypto13.createHash("sha256").update(given).digest();
+  const b = crypto13.createHash("sha256").update(token).digest();
+  return crypto13.timingSafeEqual(a, b);
 };
 var idleSince = (k) => Math.max(k.lastSeen, k.closeStream ? k.streamSeen ?? 0 : 0);
 function drop(sessions, id2) {
@@ -8445,7 +8532,7 @@ data: ${JSON.stringify(msg)}
     if (single?.method === "initialize") {
       if (sid) drop(sessions, sid);
       if (sessions.size >= MAX_SESSIONS && !evictIdle(sessions)) return reply(res, 503, failure9(-32e3, `${MAX_SESSIONS} sessions are busy with requests: try again when one ends`));
-      const id2 = crypto12.randomUUID();
+      const id2 = crypto13.randomUUID();
       kept = { session: newSession(), lastSeen: Date.now() };
       sessions.set(id2, kept);
       headers["Mcp-Session-Id"] = id2;
@@ -8820,11 +8907,11 @@ var parseClients = (value) => {
 };
 
 // src/core/plan-status.ts
-import crypto13 from "node:crypto";
+import crypto14 from "node:crypto";
 import fs40 from "node:fs";
 import path36 from "node:path";
 function notesFile(plan) {
-  const id2 = crypto13.createHash("sha1").update(plan.file).digest("hex").slice(0, 12);
+  const id2 = crypto14.createHash("sha1").update(plan.file).digest("hex").slice(0, 12);
   return path36.join(home(), "plans", id2, "notes.md");
 }
 function readNotes(plan) {
@@ -8909,7 +8996,7 @@ ${rulings}`,
 }
 
 // src/core/cache.ts
-import crypto14 from "node:crypto";
+import crypto15 from "node:crypto";
 import fs41 from "node:fs";
 import path37 from "node:path";
 function preferredReadsOwnSnapshot(o) {
@@ -8932,12 +9019,12 @@ function cacheKey(o) {
     const head = commitOf(root, "HEAD") ?? "";
     const files = o.files.map((f) => {
       const abs = path37.resolve(f);
-      return [abs, crypto14.createHash("sha256").update(fs41.readFileSync(abs)).digest("hex")];
+      return [abs, crypto15.createHash("sha256").update(fs41.readFileSync(abs)).digest("hex")];
     });
-    const question = o.task.replace(/\s+/g, " ").trim();
+    const question2 = o.task.replace(/\s+/g, " ").trim();
     const readIn2 = READ_IN.includes(effective().readIn.value) ? effective().readIn.value : "auto";
     const where = !o.inPlace && (preferredReadsOwnSnapshot(o) || wantSnapshot(readIn2, root, dir)) ? "snapshot" : "project";
-    const key = crypto14.createHash("sha256").update(JSON.stringify([question, path37.relative(root, dir), files, where])).digest("hex");
+    const key = crypto15.createHash("sha256").update(JSON.stringify([question2, path37.relative(root, dir), files, where])).digest("hex");
     return { key, state: `${head}:${tree}`, where };
   } catch {
     return void 0;
@@ -9165,7 +9252,7 @@ function formatEval(rows, group) {
 }
 
 // src/core/review.ts
-import crypto15 from "node:crypto";
+import crypto16 from "node:crypto";
 import fs44 from "node:fs";
 import path39 from "node:path";
 var TEMPLATE2 = { task: "task-reviewer", fix: "re-review", range: "code-reviewer" };
@@ -9291,7 +9378,7 @@ function writePackage(job) {
   const g = gitDir(job.dir);
   const root = repoRoot(job.dir);
   if (!g || !root) throw new UserError(`not a git repository: ${job.dir}`);
-  const name = `review-${crypto15.randomBytes(4).toString("hex")}.md`;
+  const name = `review-${crypto16.randomBytes(4).toString("hex")}.md`;
   const inside4 = !path39.relative(fs44.realpathSync(root), fs44.realpathSync(g)).startsWith("..");
   const file2 = inside4 ? path39.join(g, "pitroom", name) : path39.join(root, ".pitroom", name);
   if (!inside4) ignoreInGit(root, "/.pitroom/");
@@ -9466,7 +9553,7 @@ function stopReminder(input) {
 }
 
 // src/core/race.ts
-import crypto16 from "node:crypto";
+import crypto17 from "node:crypto";
 var MAX_RACE = 5;
 function racers(o, size) {
   if (o.worker) return Array.from({ length: size }, () => ({ worker: o.worker, model: o.model }));
@@ -9478,7 +9565,7 @@ function racers(o, size) {
 function startRace(o, size) {
   if (o.mode !== "isolate") throw new UserError("--race runs one change side by side in isolated copies: add -i");
   if (o.continueFrom || o.plan) throw new UserError("--race starts new runs: drop --continue and --plan");
-  const group = o.group ?? `race-${(/* @__PURE__ */ new Date()).toISOString().slice(11, 19).replace(/:/g, "")}-${crypto16.randomBytes(2).toString("hex")}`;
+  const group = o.group ?? `race-${(/* @__PURE__ */ new Date()).toISOString().slice(11, 19).replace(/:/g, "")}-${crypto17.randomBytes(2).toString("hex")}`;
   return racers(o, size).map((r) => startInBackground(prepareRun({ ...o, ...r, tier: void 0, effort: o.worker ? o.effort : void 0, group, race: size })));
 }
 var verifyScore = (m) => !m.verifyResult ? 1 : m.verifyResult.ok ? 0 : 2;
@@ -9845,18 +9932,18 @@ async function cmdWait(p) {
     timeoutMs: parseDuration(flag(p, "timeout") ?? "540") * 1e3
   });
   const finished = metas2.filter((m) => TERMINAL.includes(m.state));
-  const pending = metas2.filter((m) => isActive(m.state));
-  if (flag(p, "group") && !pending.length && metas2.every((m) => m.race)) return printRace(p, ids);
+  const pending2 = metas2.filter((m) => isActive(m.state));
+  if (flag(p, "group") && !pending2.length && metas2.every((m) => m.race)) return printRace(p, ids);
   const parts = finished.map(
     (m) => has(p, "brief") ? `pitroom ${m.state} \xB7 ${m.id} \xB7 ${headline(m) || m.error || m.task}` : formatReport(m)
   );
-  for (const m of pending) parts.push(progress(m));
-  if (pending.length) {
-    const again = flag(p, "group") ? `-g ${flag(p, "group")}` : pending.map((m) => m.id).join(" ");
-    parts.push(`\u2500\u2500 ${pending.length} still active: pitroom wait ${again}`);
+  for (const m of pending2) parts.push(progress(m));
+  if (pending2.length) {
+    const again = flag(p, "group") ? `-g ${flag(p, "group")}` : pending2.map((m) => m.id).join(" ");
+    parts.push(`\u2500\u2500 ${pending2.length} still active: pitroom wait ${again}`);
   }
   console.log(parts.join(metas2.length > 1 && !has(p, "brief") ? "\n\n\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\n\n" : "\n"));
-  if (pending.length && (timedOut || !has(p, "any"))) return 75;
+  if (pending2.length && (timedOut || !has(p, "any"))) return 75;
   return finished.map(exitCodeFor).find((c) => c !== 0) ?? 0;
 }
 async function cmdWatch(p) {
@@ -9968,13 +10055,13 @@ function cmdApply(p) {
     console.log(applyRun(freshMeta(resolveRun(p.positional[0])), has(p, "allow-delete")));
     return 0;
   }
-  const pending = groupIds(group).map((id2) => freshMeta(id2)).filter((m) => m.mode === "isolate" && m.state === "done" && m.changes?.length && !m.applied && !m.discarded);
-  if (!pending.length) throw new UserError(`group "${group}" has no finished isolate patches to apply`);
-  for (const [i, m] of pending.entries()) {
+  const pending2 = groupIds(group).map((id2) => freshMeta(id2)).filter((m) => m.mode === "isolate" && m.state === "done" && m.changes?.length && !m.applied && !m.discarded);
+  if (!pending2.length) throw new UserError(`group "${group}" has no finished isolate patches to apply`);
+  for (const [i, m] of pending2.entries()) {
     try {
       console.log(applyRun(m, has(p, "allow-delete")));
     } catch (e) {
-      const rest = pending.slice(i + 1).map((r) => r.id);
+      const rest = pending2.slice(i + 1).map((r) => r.id);
       console.log(`\u2718 ${m.id}: ${e.message}`);
       if (rest.length) console.log(`   not applied yet: ${rest.join(" ")}`);
       if (!(e instanceof DeletionRefused)) {

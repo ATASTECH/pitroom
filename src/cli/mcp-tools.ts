@@ -2,6 +2,7 @@
 // drift from the CLI and every rule of the CLI applies unchanged. Their definitions sit in the client's context for
 // the whole session, so they are kept few and short: parallel work is `pitroom_run` with `tasks`, and everything
 // that only reports (runs, history, statistics, savings, models, cooldowns, config, doctor) is one `pitroom_info`.
+import { applyWithConsent } from './mcp-confirm.js';
 import { DEFAULT_WAIT, MAX_TASKS, MAX_WAIT, type Json, type Tool, ToolError, bool, ensureDash, oneOf, plain, since, startAndWait, startCrew, str, strs, waitFor, waitSeconds, withLiveView, workerFlags } from './mcp-support.js';
 
 const WORKER_PROPS = {
@@ -228,6 +229,11 @@ export const TOOLS: Tool[] = [
       const run = str(a, 'run');
       if (!run && !group) throw new ToolError('give "run" or "group"');
       if (run && group) throw new ToolError('give "run" or "group", not both');
+      // a patch that deletes files: the user is asked, where the client can ask (mcp-confirm.ts)
+      if (ctx.input && !bool(a, 'allowDelete')) {
+        const asked = await applyWithConsent(run, group, ctx);
+        if (asked) return asked;
+      }
       return plain(['apply', ...(group ? ['-g', group] : [run!]), ...(bool(a, 'allowDelete') ? ['--allow-delete'] : [])], ctx, 120_000);
     },
   },

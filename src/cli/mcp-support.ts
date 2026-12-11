@@ -13,6 +13,8 @@ export interface ToolResult {
   isError?: boolean;
   /** The runs are still going and the client takes tasks: answer with a task for them instead (see mcp-tasks.ts). */
   task?: TaskTarget;
+  /** The user must answer first: an `input_required` result with these requests (see mcp-confirm.ts). */
+  input?: { requests: Json; state: string };
 }
 
 /** What a tool call can do besides returning: say how far it is, and notice that the client gave up. */
@@ -24,6 +26,8 @@ export interface Ctx {
   progress(message: string): void;
   /** The client takes a task for a long call (MCP Tasks): a wait ends after a moment and the runs become a task. */
   tasks?: boolean;
+  /** A client that can ask its user (form elicitation, 2026-07-28): what it sent back to an earlier question, if anything. */
+  input?: { responses?: Json; state?: string };
 }
 
 export interface Tool {

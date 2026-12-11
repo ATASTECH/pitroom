@@ -1,42 +1,11 @@
 // MCP protocol 2026-07-28 (no handshake; version and capabilities in each request's _meta) and the Tasks extension:
 // a call whose run is still going comes back as a task, polled with tasks/get. A real server process, as in mcp.test.mjs.
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
-import readline from 'node:readline';
 import { test } from 'node:test';
-import { CLI, sandbox } from './helpers.mjs';
+import { sandbox } from './helpers.mjs';
+import { TASKS, connect, meta } from './mcp-client.mjs';
 
-const TASKS = 'io.modelcontextprotocol/tasks';
 const RUN_ID = /\d{8}-\d{6}-[0-9a-f]{4}/;
-const meta = (tasks = true, version = '2026-07-28') => ({
-  'io.modelcontextprotocol/protocolVersion': version,
-  'io.modelcontextprotocol/clientInfo': { name: 'test', version: '0' },
-  'io.modelcontextprotocol/clientCapabilities': tasks ? { extensions: { [TASKS]: {} } } : {},
-});
-
-function connect(s, extra = {}) {
-  const proc = spawn(process.execPath, [CLI, 'mcp'], { cwd: s.repo, env: { ...s.env, PWD: s.repo, ...extra }, stdio: ['pipe', 'pipe', 'pipe'] });
-  let stderr = '';
-  proc.stderr.on('data', (d) => (stderr += d));
-  const waiting = new Map();
-  readline.createInterface({ input: proc.stdout }).on('line', (l) => {
-    const m = JSON.parse(l);
-    waiting.get(m.id)?.(m);
-    waiting.delete(m.id);
-  });
-  let n = 0;
-  const rpc = (method, params = {}) =>
-    new Promise((resolve, reject) => {
-      const id = ++n;
-      const timer = setTimeout(() => reject(new Error(`no answer to ${method} (stderr: ${stderr})`)), 90_000);
-      waiting.set(id, (m) => { clearTimeout(timer); resolve(m); });
-      proc.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`);
-    });
-  /** A stateless request: the protocol version and the client's capabilities ride in _meta. */
-  const call = (method, params = {}, tasks = true) => rpc(method, { ...params, _meta: meta(tasks) });
-  const close = () => new Promise((resolve) => { proc.once('close', resolve); proc.stdin.end(); });
-  return { rpc, call, close };
-}
 
 /** Polls tasks/get until the task ends (as a client must, at the interval the task asks for, shortened here). */
 async function settle(c, taskId) {

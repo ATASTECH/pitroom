@@ -97,11 +97,23 @@ export function requestVersion(params: unknown): string | undefined {
   return typeof v === 'string' ? v : undefined;
 }
 
+const clientCaps = (params: Json): Json => {
+  const caps = metaOf(params)[`${META}clientCapabilities`];
+  return caps && typeof caps === 'object' && !Array.isArray(caps) ? (caps as Json) : {};
+};
+
 /** Whether a stateless request's client takes tasks. */
 function takesTasks(params: Json): boolean {
-  const caps = metaOf(params)[`${META}clientCapabilities`] as Json | undefined;
-  const ext = caps && typeof caps === 'object' ? (caps.extensions as Json | undefined) : undefined;
+  const ext = clientCaps(params).extensions;
   return !!ext && typeof ext === 'object' && TASKS_EXTENSION in ext;
+}
+
+/** What a stateless request's client can answer for its user: form elicitation (an empty `elicitation` means form too). */
+function inputFor(params: Json): Ctx['input'] {
+  const e = clientCaps(params).elicitation;
+  if (!e || typeof e !== 'object' || (Object.keys(e).length && !('form' in e))) return undefined;
+  const responses = params.inputResponses && typeof params.inputResponses === 'object' && !Array.isArray(params.inputResponses) ? (params.inputResponses as Json) : undefined;
+  return { responses, state: typeof params.requestState === 'string' ? params.requestState : undefined };
 }
 
 function contextFor(params: Json, abort: AbortController, notify: Notify): Ctx {
@@ -109,6 +121,7 @@ function contextFor(params: Json, abort: AbortController, notify: Notify): Ctx {
   let n = 0;
   return {
     tasks: requestVersion(params) !== undefined && takesTasks(params),
+    input: requestVersion(params) !== undefined ? inputFor(params) : undefined,
     signal: abort.signal,
     progress: (message) => {
       if (token === undefined || abort.signal.aborted) return;
@@ -151,6 +164,7 @@ async function dispatch(method: string, params: Json, ctx: Ctx, session: Session
       const args = params.arguments && typeof params.arguments === 'object' && !Array.isArray(params.arguments) ? (params.arguments as Json) : {};
       try {
         const r = await tool.call(args, ctx);
+        if (r.input) return { resultType: 'input_required', inputRequests: r.input.requests, requestState: r.input.state };
         if (r.task) {
           // the runs may have ended since: then the result itself, as if the call had waited
           const task = await getTask(taskIdFor(r.task), ctx.signal);
