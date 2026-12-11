@@ -2884,6 +2884,7 @@ var SCHEMA = {
   verifyFix: "number",
   maxCost: "number",
   repoMap: "boolean",
+  mcpSkills: "string",
   repoMapTokens: "number"
 };
 function configPath() {
@@ -2963,6 +2964,7 @@ var flag01 = (v) => {
   const t = v?.trim().toLowerCase();
   return t === void 0 || t === "" ? void 0 : ["1", "true", "on", "yes"].includes(t) ? true : ["0", "false", "off", "no"].includes(t) ? false : void 0;
 };
+var mcpSkills = (v) => v === "auto" || v === "on" || v === "off" ? v : void 0;
 var readIn = (v) => v === "auto" || v === "snapshot" || v === "project" ? v : void 0;
 var list = (s) => s?.split(",").map((x) => x.trim()).filter(Boolean);
 function setting(flag, env, conf, fallback) {
@@ -3008,6 +3010,7 @@ function effective(flags = {}) {
     verifyFix: setting(void 0, fixRounds(e.PITROOM_VERIFY_FIX), fixRounds(c.verifyFix), 1),
     maxCost: setting(void 0, amount(e.PITROOM_MAX_COST), amount(c.maxCost), void 0),
     repoMap: setting(void 0, flag01(e.PITROOM_REPO_MAP), c.repoMap, false),
+    mcpSkills: setting(void 0, mcpSkills(e.PITROOM_MCP_SKILLS), mcpSkills(c.mcpSkills), "auto"),
     repoMapTokens: setting(void 0, mapTokens(e.PITROOM_REPO_MAP_TOKENS), mapTokens(c.repoMapTokens), 1500)
   };
 }
