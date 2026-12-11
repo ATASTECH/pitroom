@@ -23,7 +23,7 @@ jobs:
           fetch-depth: 0 # the review reads the commits between base and head
           persist-credentials: false # no token in .git/config for the worker to read
       - run: npm install --global opencode-ai # your worker's CLI
-      - uses: ATASTECH/pitroom@v0.29.0 # pin a release
+      - uses: ATASTECH/pitroom@v0.30.0 # pin a release
         with:
           worker: opencode:opencode/big-pickle
           fail-on: critical

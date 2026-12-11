@@ -486,7 +486,7 @@ The repository is also a GitHub Action: on each push to a pull request a worker 
 - uses: actions/checkout@v4
   with: { fetch-depth: 0, persist-credentials: false }
 - run: npm install --global opencode-ai
-- uses: ATASTECH/pitroom@v0.29.0
+- uses: ATASTECH/pitroom@v0.30.0
   with: { worker: "opencode:opencode/big-pickle", fail-on: critical }
 ```
 

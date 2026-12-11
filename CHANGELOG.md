@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.30.0
 
 ### MCP
 - **MCP 2026-07-28 and Tasks.** A client of the new protocol (no `initialize`; the version and the client's capabilities ride in each request's `_meta`; Claude Code asks `server/discover` first) is served as such: `server/discover`, `resultType` and the server's name on every result, `ttlMs`/`cacheScope` on lists, an unknown version answered with `UnsupportedProtocolVersion` (a 400 over HTTP, where such a request needs no session). A client that takes tasks (`io.modelcontextprotocol/tasks`) gets a task for a `pitroom_run`, `pitroom_wait`, `pitroom_review` or `pitroom_audit` call whose runs are still going after 3 s, instead of "still running": `tasks/get` says how they go and returns the report when they end, `tasks/cancel` stops them. A task names its runs (or crew), so it is read from their records: it outlives the server and the connection. A task goes only to a request that declares the extension: Claude Code 2.1.345 declares it in `server/discover` and `tools/list` but not on `tools/call`, and refuses a task there, so it gets the waiting result. Clients that open with `initialize` (now up to 2025-11-25) are served as before, `pitroom_wait` included.

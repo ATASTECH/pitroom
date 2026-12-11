@@ -6073,7 +6073,7 @@ function inside2(file2, roots) {
 var escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 // src/core/run.ts
-var VERSION2 = true ? "0.29.0" : "0.0.0-dev";
+var VERSION2 = true ? "0.30.0" : "0.0.0-dev";
 function agentSession() {
   const id2 = process.env.CLAUDE_CODE_SESSION_ID;
   return id2 && /^[\w-]{8,100}$/.test(id2) ? id2 : void 0;
