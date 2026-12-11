@@ -22,7 +22,8 @@ test('mcp 2026-07-28: server/discover names the version, the capabilities with t
   try {
     const d = (await c.call('server/discover')).result;
     assert.deepEqual(d.supportedVersions, ['2026-07-28']);
-    assert.deepEqual(d.capabilities.extensions, { [TASKS]: {} });
+    // the skills extension is there too when this machine has Pitroom's skills not installed (mcp-skills.test.mjs)
+    assert.deepEqual(d.capabilities.extensions[TASKS], {});
     assert.equal(d.capabilities.resources.subscribe, undefined, 'no resources/subscribe without a handshake');
     assert.equal(d.resultType, 'complete');
     assert.equal(d._meta['io.modelcontextprotocol/serverInfo'].name, 'pitroom');
