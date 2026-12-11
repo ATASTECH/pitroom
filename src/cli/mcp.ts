@@ -6,17 +6,38 @@
 // unchanged. A run is started in the background and waited for up to `waitSeconds` (with progress notifications
 // while it waits, when the client asks for them); a longer one comes back as "still running" with its id, and
 // `pitroom_wait` collects it. A client that cancels a request stops what the request started. The runs are also
-// resources, and a few prompts say how to use Pitroom. On stdio, messages are one JSON object per line on stdin and
+// resources, and a few prompts say how to use Pitroom.
+//
+// Two kinds of client are served. One opens with `initialize` (protocol 2025-11-25 and before). The other (2026-07-28)
+// has no handshake: each request names its protocol version and the client's capabilities in `_meta`, the client may
+// ask `server/discover` first, and every result says `resultType`. A client of that kind that takes tasks
+// (`io.modelcontextprotocol/tasks`) gets a task for a call whose runs are still going (mcp-tasks.ts). On stdio, messages are one JSON object per line on stdin and
 // stdout; nothing else is ever written to stdout (logs go to stderr). `pitroom mcp --http` (mcp-http.ts) serves the
 // same protocol over HTTP on 127.0.0.1; this file holds the part both share.
 import readline from 'node:readline';
 import { VERSION } from '../core/run.js';
 import { RpcError, getPrompt, listPrompts, listResources, readResource, resourceTemplates } from './mcp-extras.js';
 import { type Ctx, type Json, ToolError } from './mcp-support.js';
+import { TASKS_EXTENSION, cancelTask, getTask, taskIdFor } from './mcp-tasks.js';
 import { TOOLS } from './mcp-tools.js';
 import { subscribe, unsubscribe, unwatch, watch } from './mcp-watch.js';
 
-const PROTOCOLS = ['2025-06-18', '2025-03-26', '2024-11-05'];
+/** Versions a client agrees on in `initialize`, newest first. */
+const PROTOCOLS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
+/** Versions without the handshake. */
+export const STATELESS = ['2026-07-28'];
+const META = 'io.modelcontextprotocol/';
+const SERVER_INFO = { name: 'pitroom', title: 'Pitroom', version: VERSION };
+const UNSUPPORTED_VERSION = -32022;
+/** How long a stateless client may keep a result (ms): the tools and prompts change only with Pitroom, the runs all the time. */
+const CACHE_MS: Record<string, number> = {
+  'server/discover': 300_000,
+  'tools/list': 300_000,
+  'prompts/list': 300_000,
+  'resources/templates/list': 300_000,
+  'resources/list': 0,
+  'resources/read': 0,
+};
 
 const INSTRUCTIONS = [
   'Pitroom hands bounded work to cheaper worker agents and returns a verified answer, the exact diff and a cost receipt. You decide, verify and answer.',
@@ -68,10 +89,26 @@ export function progressToken(params: unknown): string | number | undefined {
   return typeof token === 'string' || typeof token === 'number' ? token : undefined;
 }
 
+const metaOf = (params: Json): Json => (params._meta && typeof params._meta === 'object' && !Array.isArray(params._meta) ? (params._meta as Json) : {});
+
+/** The protocol version a stateless request names, or undefined for a client that opened with `initialize`. */
+export function requestVersion(params: unknown): string | undefined {
+  const v = params && typeof params === 'object' ? metaOf(params as Json)[`${META}protocolVersion`] : undefined;
+  return typeof v === 'string' ? v : undefined;
+}
+
+/** Whether a stateless request's client takes tasks. */
+function takesTasks(params: Json): boolean {
+  const caps = metaOf(params)[`${META}clientCapabilities`] as Json | undefined;
+  const ext = caps && typeof caps === 'object' ? (caps.extensions as Json | undefined) : undefined;
+  return !!ext && typeof ext === 'object' && TASKS_EXTENSION in ext;
+}
+
 function contextFor(params: Json, abort: AbortController, notify: Notify): Ctx {
   const token = progressToken(params);
   let n = 0;
   return {
+    tasks: requestVersion(params) !== undefined && takesTasks(params),
     signal: abort.signal,
     progress: (message) => {
       if (token === undefined || abort.signal.aborted) return;
@@ -87,10 +124,23 @@ async function dispatch(method: string, params: Json, ctx: Ctx, session: Session
       return {
         protocolVersion: PROTOCOLS.includes(asked) ? asked : PROTOCOLS[0],
         capabilities: { tools: { listChanged: false }, resources: { listChanged: true, subscribe: true }, prompts: { listChanged: false } },
-        serverInfo: { name: 'pitroom', title: 'Pitroom', version: VERSION },
+        serverInfo: SERVER_INFO,
         instructions: INSTRUCTIONS,
       };
     }
+    case 'server/discover':
+      // no subscriptions/listen here: a stateless client asks again (resources/list is never cached)
+      return {
+        supportedVersions: STATELESS,
+        capabilities: { tools: { listChanged: false }, resources: {}, prompts: { listChanged: false }, extensions: { [TASKS_EXTENSION]: {} } },
+        instructions: INSTRUCTIONS,
+      };
+    case 'tasks/get':
+      return getTask(params.taskId, ctx.signal);
+    case 'tasks/cancel':
+      return cancelTask(params.taskId);
+    case 'tasks/update':
+      return {}; // a Pitroom task never asks for input
     case 'ping':
       return {};
     case 'tools/list':
@@ -101,6 +151,11 @@ async function dispatch(method: string, params: Json, ctx: Ctx, session: Session
       const args = params.arguments && typeof params.arguments === 'object' && !Array.isArray(params.arguments) ? (params.arguments as Json) : {};
       try {
         const r = await tool.call(args, ctx);
+        if (r.task) {
+          // the runs may have ended since: then the result itself, as if the call had waited
+          const task = await getTask(taskIdFor(r.task), ctx.signal);
+          return task.status === 'completed' ? (task.result as Json) : { ...task, resultType: 'task' };
+        }
         return { content: [{ type: 'text', text: r.text }], isError: r.isError === true };
       } catch (e) {
         if (e instanceof ToolError) return { content: [{ type: 'text', text: e.message }], isError: true };
@@ -130,6 +185,13 @@ async function dispatch(method: string, params: Json, ctx: Ctx, session: Session
   }
 }
 
+/** A stateless client's result: its `resultType`, the server's name, and for a list how long it may be kept. */
+function stamp(method: string, result: Json): Json {
+  const out: Json = { resultType: 'complete', ...result, _meta: { ...metaOf(result), [`${META}serverInfo`]: SERVER_INFO } };
+  if (method in CACHE_MS) Object.assign(out, { ttlMs: CACHE_MS[method], cacheScope: 'private' });
+  return out;
+}
+
 /** The client no longer wants the answer to a request: end what it started, and send nothing back. */
 function cancel(session: Session, params: Json): void {
   const id = params.requestId;
@@ -149,16 +211,24 @@ async function handle(session: Session, msg: unknown, notify: Notify): Promise<J
   }
   // a request has a string or number id; a null id is treated like a notification (JSON-RPC discourages it)
   const isRequest = typeof m.id === 'string' || typeof m.id === 'number';
+  const version = requestVersion(params);
+  if (version !== undefined && !STATELESS.includes(version) && m.method !== 'server/discover') {
+    if (!isRequest) return undefined;
+    const data = { supported: STATELESS, requested: version };
+    return { jsonrpc: '2.0', id: m.id, error: { code: UNSUPPORTED_VERSION, message: `unsupported protocol version: ${version}`, data } };
+  }
+  const stateless = version !== undefined || m.method === 'server/discover';
   const abort = new AbortController();
   const entry: Inflight = { abort, ctx: contextFor(params, abort, notify) };
   if (isRequest) session.inflight.set(m.id as string | number, entry);
   try {
     const result = await dispatch(m.method, params, entry.ctx, session);
     if (abort.signal.aborted && abort.signal.reason === 'cancelled') return undefined;
-    return isRequest ? { jsonrpc: '2.0', id: m.id, result } : undefined;
+    return isRequest ? { jsonrpc: '2.0', id: m.id, result: stateless ? stamp(m.method, result) : result } : undefined;
   } catch (e) {
     if (!isRequest || (abort.signal.aborted && abort.signal.reason === 'cancelled')) return undefined;
-    const code = e instanceof RpcError ? e.code : -32603;
+    let code = e instanceof RpcError ? e.code : -32603;
+    if (stateless && code === -32002) code = -32602; // 2026-07-28: an unknown resource is invalid params
     return { jsonrpc: '2.0', id: m.id, error: { code, message: (e as Error).message } };
   } finally {
     if (isRequest && session.inflight.get(m.id as string | number) === entry) session.inflight.delete(m.id as string | number);

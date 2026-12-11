@@ -13,7 +13,7 @@ import path from 'node:path';
 import { LOCAL_HOST } from '../core/dash.js';
 import { UserError } from '../core/errors.js';
 import { home } from '../core/store.js';
-import { type Notify, type Session, endSession, handlePayload, newSession, parseError, progressToken } from './mcp.js';
+import { type Notify, type Session, endSession, handlePayload, newSession, parseError, progressToken, requestVersion } from './mcp.js';
 import type { Json } from './mcp-support.js';
 
 export const DEFAULT_PORT = 7117;
@@ -189,6 +189,8 @@ function makeHandler(token: string, sessions: Map<string, Kept>) {
     const headers: Record<string, string> = {};
     let kept: Kept | undefined;
     const single = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as Json) : undefined;
+    // 2026-07-28 has no sessions: a request that names its version (or asks server/discover) is served on its own
+    if (!sid && single && (single.method === 'server/discover' || requestVersion(single.params) !== undefined)) return serveStateless(res, parsed);
     if (single?.method === 'initialize') {
       // a client that starts over and still sends its old session id: that one is done
       if (sid) drop(sessions, sid);
@@ -218,6 +220,29 @@ function makeHandler(token: string, sessions: Map<string, Kept>) {
     kept.lastSeen = Date.now();
     res.end();
   };
+}
+
+/** One stateless request, in a session of its own that ends with it (a closed connection ends its waiting, not its runs). */
+async function serveStateless(res: http.ServerResponse, parsed: unknown): Promise<void> {
+  const session = newSession();
+  res.once('close', () => endSession(session));
+  try {
+    if (!wantsStream(parsed)) {
+      const out = await handlePayload(session, parsed, () => {});
+      // an unsupported protocol version is a 400 on HTTP
+      const status = out && !Array.isArray(out) && (out.error as Json | undefined)?.code === -32022 ? 400 : 200;
+      return out === undefined ? reply(res, 202, undefined) : reply(res, status, out);
+    }
+    res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' });
+    const event = (msg: Json | Json[]) => {
+      if (!res.writableEnded && !res.destroyed) res.write(`event: message\ndata: ${JSON.stringify(msg)}\n\n`);
+    };
+    const out = await handlePayload(session, parsed, event);
+    if (out !== undefined) event(out);
+    res.end();
+  } finally {
+    endSession(session);
+  }
 }
 
 /** Serves MCP over HTTP on 127.0.0.1 until interrupted. `port` 0 picks a free one. */

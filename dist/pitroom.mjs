@@ -116,8 +116,8 @@ var runDir = (id2) => path2.join(runsDir(), id2);
 var runFile = (id2, name) => path2.join(runDir(id2), name);
 function newRunId(now = /* @__PURE__ */ new Date()) {
   const p = (n) => String(n).padStart(2, "0");
-  const stamp2 = `${now.getFullYear()}${p(now.getMonth() + 1)}${p(now.getDate())}-${p(now.getHours())}${p(now.getMinutes())}${p(now.getSeconds())}`;
-  return `${stamp2}-${crypto.randomBytes(2).toString("hex")}`;
+  const stamp3 = `${now.getFullYear()}${p(now.getMonth() + 1)}${p(now.getDate())}-${p(now.getHours())}${p(now.getMinutes())}${p(now.getSeconds())}`;
+  return `${stamp3}-${crypto.randomBytes(2).toString("hex")}`;
 }
 var onFinished;
 var archive;
@@ -4150,10 +4150,10 @@ function record(meta) {
   return true;
 }
 var SETTLING_MS = 10 * 6e4;
-function settleLedger(metas) {
+function settleLedger(metas2) {
   const known = new Set(readLedger().map((e) => e.id));
   let n = 0;
-  for (const m of metas ?? finishedRuns()) {
+  for (const m of metas2 ?? finishedRuns()) {
     if (known.has(m.id) || !TERMINAL.includes(m.state)) continue;
     if (m.pid !== process.pid && isAlive(m.pid) && (!m.endedAt || Date.now() - Date.parse(m.endedAt) < SETTLING_MS)) continue;
     if (record(m)) {
@@ -5108,9 +5108,9 @@ function groupIds(group) {
 }
 var retryShell = (platform = process.platform) => platform === "win32" ? "powershell" : "sh";
 var quoteFor = (shell) => (s) => /^[\w./:@=\\-]+$/.test(s) && !(shell === "sh" && s.includes("\\")) ? s : shell === "sh" ? `'${s.replace(/'/g, `'\\''`)}'` : `'${s.replace(/'/g, "''")}'`;
-function retryCommands(metas, shell = retryShell()) {
+function retryCommands(metas2, shell = retryShell()) {
   const quote = quoteFor(shell);
-  return metas.filter((m) => ["failed", "timeout", "stopped"].includes(m.state) && !m.auditOf && !m.reviewOf && !m.parent && !m.fixOf).map((m) => {
+  return metas2.filter((m) => ["failed", "timeout", "stopped"].includes(m.state) && !m.auditOf && !m.reviewOf && !m.parent && !m.fixOf).map((m) => {
     const where = ["-d", quote(m.dir), ...m.group ? ["-g", quote(m.group)] : []];
     if (m.plan) return ["pitroom run", m.mode === "write" ? "-w" : "-i", "--plan", quote(m.plan.file), "--step", String(m.plan.step), ...where, "--bg"].join(" ");
     const mode = m.mode === "isolate" ? ["-i"] : m.mode === "write" ? ["-w"] : [];
@@ -5127,9 +5127,9 @@ function headline(meta, max = 160) {
   const line = text.split("\n").find((l) => /^SUMMARY:/i.test(l.trim())) ?? text.split("\n").find((l) => l.trim()) ?? "";
   return oneLine2(line.replace(/^SUMMARY:\s*/i, ""), max);
 }
-function table(metas) {
-  if (!metas.length) return "no runs";
-  const rows = metas.map((m) => {
+function table(metas2) {
+  if (!metas2.length) return "no runs";
+  const rows = metas2.map((m) => {
     const l = m.state === "running" ? live(m) : void 0;
     const steps = l ? String(l.steps) : m.usage ? String(m.usage.steps) : "-";
     const note = l?.last ? oneLine2(l.last, 48) : isActive(m.state) ? oneLine2(m.task, 48) : headline(m, 48) || oneLine2(m.error ?? m.task, 48);
@@ -5147,10 +5147,10 @@ var sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function waitMany(ids, opts) {
   const deadline = Date.now() + opts.timeoutMs;
   for (; ; ) {
-    const metas = ids.map((id2) => freshMeta(id2));
-    const done = metas.filter((m) => TERMINAL.includes(m.state)).length;
-    if (opts.any ? done > 0 : done === metas.length) return { metas, timedOut: false };
-    if (Date.now() >= deadline) return { metas, timedOut: true };
+    const metas2 = ids.map((id2) => freshMeta(id2));
+    const done = metas2.filter((m) => TERMINAL.includes(m.state)).length;
+    if (opts.any ? done > 0 : done === metas2.length) return { metas: metas2, timedOut: false };
+    if (Date.now() >= deadline) return { metas: metas2, timedOut: true };
     await sleep(1500);
   }
 }
@@ -5168,9 +5168,9 @@ async function watch(select, opts) {
   };
   const deadline = opts.timeoutMs > 0 ? Date.now() + opts.timeoutMs : Infinity;
   for (; ; ) {
-    const metas = select().map((id2) => freshMeta(id2));
+    const metas2 = select().map((id2) => freshMeta(id2));
     if (opts.json || opts.brief) {
-      for (const m of metas) {
+      for (const m of metas2) {
         const prev = seen.get(m.id);
         const l = m.state === "running" ? live(m) : { steps: m.usage?.steps ?? 0, toolCalls: m.usage?.toolCalls ?? 0 };
         const attempts = m.attempts?.length ?? 0;
@@ -5199,20 +5199,20 @@ async function watch(select, opts) {
         seen.set(m.id, { state: m.state, steps: l.steps, attempts });
       }
     } else {
-      opts.write(`\x1B[H\x1B[2J${table(metas)}
+      opts.write(`\x1B[H\x1B[2J${table(metas2)}
 
 ${(/* @__PURE__ */ new Date()).toLocaleTimeString()} \xB7 Ctrl-C to stop watching (workers keep running)
 `);
     }
-    const allDone = metas.length > 0 && metas.every((m) => TERMINAL.includes(m.state));
-    if (allDone || metas.length === 0 && seen.size === 0) {
+    const allDone = metas2.length > 0 && metas2.every((m) => TERMINAL.includes(m.state));
+    if (allDone || metas2.length === 0 && seen.size === 0) {
       if (opts.json || opts.brief) {
-        const ok = metas.filter((m) => m.state === "done").length;
-        emit({ event: "all-done", runs: metas.length, ok, failed: metas.length - ok });
+        const ok = metas2.filter((m) => m.state === "done").length;
+        emit({ event: "all-done", runs: metas2.length, ok, failed: metas2.length - ok });
       }
-      return { metas, timedOut: false };
+      return { metas: metas2, timedOut: false };
     }
-    if (Date.now() >= deadline) return { metas, timedOut: true };
+    if (Date.now() >= deadline) return { metas: metas2, timedOut: true };
     await sleep(opts.intervalMs);
   }
 }
@@ -6844,6 +6844,7 @@ var DEFAULT_WAIT = 50;
 var MAX_WAIT = 540;
 var MAX_TASKS = 20;
 var PROGRESS_EVERY_MS = 5e3;
+var TASK_WAIT = 3;
 var ToolError = class extends Error {
 };
 var str2 = (a, key, required = false) => {
@@ -6948,6 +6949,7 @@ function trackProgress(ctx, ids) {
   };
 }
 async function waitFor(ids, seconds, ctx, group) {
+  if (ctx.tasks) seconds = Math.min(seconds, TASK_WAIT);
   const args = group ? ["wait", "-g", group, "--timeout", String(seconds)] : ["wait", ...ids, "--timeout", String(seconds)];
   const done = trackProgress(ctx, () => group ? groupIds(group) : ids);
   let r;
@@ -6955,6 +6957,9 @@ async function waitFor(ids, seconds, ctx, group) {
     r = await pit(args, (seconds + 60) * 1e3, ctx.signal);
   } finally {
     done();
+  }
+  if (ctx.tasks && r.code === 75 && (group || ids.every((id2) => /^\d{8}-\d{6}-[0-9a-f]{4}$/.test(id2)))) {
+    return { text: "", task: group ? { group } : { runs: ids } };
   }
   const again = group ? `{"group": "${group}"}` : `{"runs": ${JSON.stringify(ids)}}`;
   return asResult(r, `Not finished yet: call pitroom_wait with ${again} (waitSeconds up to ${MAX_WAIT}); pitroom_stop ends it.`);
@@ -7010,6 +7015,7 @@ async function startAndWait(start, seconds, ctx, task) {
   }
   const dash = cached4 ? Promise.resolve(void 0) : dashIfSlow(() => [id2]);
   const waited = await waitFor([id2], seconds, ctx);
+  if (waited.task) return waited;
   const result = withLiveView(waited, waited.text.includes("Not finished yet") ? await dash : void 0);
   if (cancelled(ctx) && !cached4) await stopQuietly(["stop", id2]);
   if (cached4) result.text = `Cached answer: the same question on the same code as run ${id2}; no worker ran (fresh: true asks one).
@@ -7028,6 +7034,7 @@ async function startCrew(flags, tasks, seconds, ctx) {
   }
   const dash = dashIfSlow(() => groupIds(group));
   const waited = await waitFor([], seconds, ctx, group);
+  if (waited.task) return waited;
   const result = withLiveView(waited, waited.text.includes("Not finished yet") ? await dash : void 0);
   if (cancelled(ctx)) await stopQuietly(["stop", "-g", group]);
   return result;
@@ -7160,6 +7167,60 @@ function getPrompt(name, given) {
   return { description: p.description, messages: [{ role: "user", content: { type: "text", text: p.text(args) } }] };
 }
 
+// src/cli/mcp-tasks.ts
+var TASKS_EXTENSION = "io.modelcontextprotocol/tasks";
+var POLL_MS = 3e3;
+var RUN_ID2 = /^\d{8}-\d{6}-[0-9a-f]{4}$/;
+var taskIdFor = (t) => "group" in t ? `group:${t.group}` : `run:${t.runs.join(",")}`;
+function parseTaskId(taskId) {
+  if (typeof taskId !== "string" || taskId.length > 4e3) throw new RpcError(-32602, '"taskId" is required');
+  if (taskId.startsWith("group:")) {
+    const group = taskId.slice(6);
+    if (group && group.length <= 200 && groupIds(group).length) return { group };
+  } else if (taskId.startsWith("run:")) {
+    const runs = taskId.slice(4).split(",");
+    if (runs.length <= MAX_TASKS && runs.every((id2) => RUN_ID2.test(id2))) return { runs };
+  }
+  throw new RpcError(-32602, `unknown task: ${taskId.slice(0, 100)}`);
+}
+function metas(t) {
+  const ids = "group" in t ? groupIds(t.group) : t.runs;
+  try {
+    return ids.map((id2) => freshMeta(id2));
+  } catch {
+    throw new RpcError(-32602, `unknown task: ${taskIdFor(t)}`);
+  }
+}
+async function getTask(taskId, signal) {
+  const target2 = parseTaskId(taskId);
+  const runs = metas(target2);
+  const going = runs.filter((m) => !TERMINAL.includes(m.state));
+  const task = {
+    taskId: taskIdFor(target2),
+    createdAt: runs.map((m) => m.startedAt).sort()[0] ?? (/* @__PURE__ */ new Date()).toISOString(),
+    lastUpdatedAt: (/* @__PURE__ */ new Date()).toISOString(),
+    ttlMs: null,
+    // the records stay until the user prunes their history
+    pollIntervalMs: POLL_MS
+  };
+  if (going.length) {
+    const lines = going.map((m) => progress(m).replace(/^pitroom\s+/, ""));
+    const more = lines.length > 3 ? `
+\u2026 and ${lines.length - 3} more` : "";
+    return { ...task, status: "working", statusMessage: lines.slice(0, 3).join("\n") + more };
+  }
+  if (runs.every((m) => m.state === "stopped")) return { ...task, status: "cancelled", statusMessage: "stopped" };
+  const args = "group" in target2 ? ["wait", "-g", target2.group, "--timeout", "5"] : ["wait", ...target2.runs, "--timeout", "5"];
+  const r = asResult(await pit(args, 6e4, signal));
+  return { ...task, status: "completed", result: { resultType: "complete", content: [{ type: "text", text: r.text }], isError: r.isError === true } };
+}
+async function cancelTask(taskId) {
+  const target2 = parseTaskId(taskId);
+  const r = await pit("group" in target2 ? ["stop", "-g", target2.group] : ["stop", ...target2.runs], 3e4);
+  if (r.code !== 0 && r.code !== 1) throw new RpcError(-32603, r.err || r.out || "could not stop the task");
+  return {};
+}
+
 // src/cli/mcp-tools.ts
 var WORKER_PROPS = {
   worker: { type: "string", description: 'Worker "backend[:model]", e.g. "opencode", "claude:haiku".' },
@@ -7174,7 +7235,7 @@ var WORKER_PROPS = {
   group: { type: "string", description: "Group name for related runs." }
 };
 var WAIT_PROP = { waitSeconds: { type: "number", description: `Seconds before returning "still running" (default ${DEFAULT_WAIT}, max ${MAX_WAIT}).` } };
-var RUN_ID2 = { type: "string", description: 'Run id, or "last".' };
+var RUN_ID3 = { type: "string", description: 'Run id, or "last".' };
 var READ_ONLY = { readOnlyHint: true, openWorldHint: false };
 var TOPICS = {
   runs: ["running", "group"],
@@ -7290,7 +7351,7 @@ var TOOLS2 = [
     name: "pitroom_show",
     title: "Show a run",
     description: "A run's report (live progress while it runs); patch: the exact diff; full: the untruncated answer.",
-    inputSchema: { type: "object", properties: { run: RUN_ID2, patch: { type: "boolean" }, full: { type: "boolean" } } },
+    inputSchema: { type: "object", properties: { run: RUN_ID3, patch: { type: "boolean" }, full: { type: "boolean" } } },
     annotations: READ_ONLY,
     async call(a, ctx) {
       const run2 = str2(a, "run") ?? "last";
@@ -7333,7 +7394,7 @@ var TOOLS2 = [
     inputSchema: {
       type: "object",
       properties: {
-        run: RUN_ID2,
+        run: RUN_ID3,
         range: { type: "string", description: 'Or a commit range "A..B".' },
         plan: { type: "string", description: "With range: the plan file it implements." },
         worker: WORKER_PROPS.worker,
@@ -7357,7 +7418,7 @@ var TOOLS2 = [
     name: "pitroom_audit",
     title: "Audit an answer",
     description: "Another worker re-checks a read run's answer: AGREE, PARTIAL or DISAGREE, with the disputed claims.",
-    inputSchema: { type: "object", properties: { run: RUN_ID2, worker: WORKER_PROPS.worker, ...WAIT_PROP }, required: ["run"] },
+    inputSchema: { type: "object", properties: { run: RUN_ID3, worker: WORKER_PROPS.worker, ...WAIT_PROP }, required: ["run"] },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
     async call(a, ctx) {
       const run2 = str2(a, "run", true);
@@ -7369,7 +7430,7 @@ var TOOLS2 = [
     name: "pitroom_apply",
     title: "Apply an isolated change",
     description: "Land an isolated run's patch (or a group's, in order) on the working tree; checked first. A patch deleting files needs allowDelete: pass it only after checking the deletions were asked for.",
-    inputSchema: { type: "object", properties: { run: RUN_ID2, group: { type: "string" }, allowDelete: { type: "boolean" } } },
+    inputSchema: { type: "object", properties: { run: RUN_ID3, group: { type: "string" }, allowDelete: { type: "boolean" } } },
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
     async call(a, ctx) {
       const group = str2(a, "group");
@@ -7383,7 +7444,7 @@ var TOOLS2 = [
     name: "pitroom_discard",
     title: "Discard an isolated change",
     description: "Drop an isolated run's private copy (the patch is kept).",
-    inputSchema: { type: "object", properties: { run: RUN_ID2 }, required: ["run"] },
+    inputSchema: { type: "object", properties: { run: RUN_ID3 }, required: ["run"] },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     async call(a, ctx) {
       return plain(["discard", str2(a, "run", true)], ctx);
@@ -7393,7 +7454,7 @@ var TOOLS2 = [
     name: "pitroom_revert",
     title: "Undo an in-place change",
     description: `Undo a mode "write" run's changes (refused if the files changed since).`,
-    inputSchema: { type: "object", properties: { run: RUN_ID2 }, required: ["run"] },
+    inputSchema: { type: "object", properties: { run: RUN_ID3 }, required: ["run"] },
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
     async call(a, ctx) {
       return plain(["revert", str2(a, "run", true)], ctx, 12e4);
@@ -7403,7 +7464,7 @@ var TOOLS2 = [
     name: "pitroom_stop",
     title: "Stop runs",
     description: "Stop a running or queued run, or a group; cooldowns: try rate-limited models again now.",
-    inputSchema: { type: "object", properties: { run: RUN_ID2, group: { type: "string" }, cooldowns: { type: "boolean" } } },
+    inputSchema: { type: "object", properties: { run: RUN_ID3, group: { type: "string" }, cooldowns: { type: "boolean" } } },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     async call(a, ctx) {
       const run2 = str2(a, "run");
@@ -7492,7 +7553,19 @@ function unwatch(session) {
 }
 
 // src/cli/mcp.ts
-var PROTOCOLS = ["2025-06-18", "2025-03-26", "2024-11-05"];
+var PROTOCOLS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
+var STATELESS = ["2026-07-28"];
+var META = "io.modelcontextprotocol/";
+var SERVER_INFO = { name: "pitroom", title: "Pitroom", version: VERSION2 };
+var UNSUPPORTED_VERSION = -32022;
+var CACHE_MS = {
+  "server/discover": 3e5,
+  "tools/list": 3e5,
+  "prompts/list": 3e5,
+  "resources/templates/list": 3e5,
+  "resources/list": 0,
+  "resources/read": 0
+};
 var INSTRUCTIONS = [
   "Pitroom hands bounded work to cheaper worker agents and returns a verified answer, the exact diff and a cost receipt. You decide, verify and answer.",
   'Use pitroom_run with mode "read" for research and locating code, mode "isolate" for code changes (the worker edits a copy; check it with pitroom_review, then pitroom_apply or pitroom_discard); pitroom_run with "tasks" for independent tasks in parallel; pitroom_info (topic history) finds an earlier answer before you ask again.',
@@ -7517,10 +7590,21 @@ function progressToken(params) {
   const token = meta && typeof meta === "object" ? meta.progressToken : void 0;
   return typeof token === "string" || typeof token === "number" ? token : void 0;
 }
+var metaOf = (params) => params._meta && typeof params._meta === "object" && !Array.isArray(params._meta) ? params._meta : {};
+function requestVersion(params) {
+  const v = params && typeof params === "object" ? metaOf(params)[`${META}protocolVersion`] : void 0;
+  return typeof v === "string" ? v : void 0;
+}
+function takesTasks(params) {
+  const caps = metaOf(params)[`${META}clientCapabilities`];
+  const ext = caps && typeof caps === "object" ? caps.extensions : void 0;
+  return !!ext && typeof ext === "object" && TASKS_EXTENSION in ext;
+}
 function contextFor(params, abort, notify) {
   const token = progressToken(params);
   let n = 0;
   return {
+    tasks: requestVersion(params) !== void 0 && takesTasks(params),
     signal: abort.signal,
     progress: (message) => {
       if (token === void 0 || abort.signal.aborted) return;
@@ -7535,10 +7619,23 @@ async function dispatch(method, params, ctx, session) {
       return {
         protocolVersion: PROTOCOLS.includes(asked) ? asked : PROTOCOLS[0],
         capabilities: { tools: { listChanged: false }, resources: { listChanged: true, subscribe: true }, prompts: { listChanged: false } },
-        serverInfo: { name: "pitroom", title: "Pitroom", version: VERSION2 },
+        serverInfo: SERVER_INFO,
         instructions: INSTRUCTIONS
       };
     }
+    case "server/discover":
+      return {
+        supportedVersions: STATELESS,
+        capabilities: { tools: { listChanged: false }, resources: {}, prompts: { listChanged: false }, extensions: { [TASKS_EXTENSION]: {} } },
+        instructions: INSTRUCTIONS
+      };
+    case "tasks/get":
+      return getTask(params.taskId, ctx.signal);
+    case "tasks/cancel":
+      return cancelTask(params.taskId);
+    case "tasks/update":
+      return {};
+    // a Pitroom task never asks for input
     case "ping":
       return {};
     case "tools/list":
@@ -7549,6 +7646,10 @@ async function dispatch(method, params, ctx, session) {
       const args = params.arguments && typeof params.arguments === "object" && !Array.isArray(params.arguments) ? params.arguments : {};
       try {
         const r = await tool.call(args, ctx);
+        if (r.task) {
+          const task = await getTask(taskIdFor(r.task), ctx.signal);
+          return task.status === "completed" ? task.result : { ...task, resultType: "task" };
+        }
         return { content: [{ type: "text", text: r.text }], isError: r.isError === true };
       } catch (e) {
         if (e instanceof ToolError) return { content: [{ type: "text", text: e.message }], isError: true };
@@ -7577,6 +7678,11 @@ async function dispatch(method, params, ctx, session) {
       throw new RpcError(-32601, `method not found: ${method}`);
   }
 }
+function stamp2(method, result) {
+  const out = { resultType: "complete", ...result, _meta: { ...metaOf(result), [`${META}serverInfo`]: SERVER_INFO } };
+  if (method in CACHE_MS) Object.assign(out, { ttlMs: CACHE_MS[method], cacheScope: "private" });
+  return out;
+}
 function cancel(session, params) {
   const id2 = params.requestId;
   if (typeof id2 !== "string" && typeof id2 !== "number") return;
@@ -7592,16 +7698,24 @@ async function handle(session, msg, notify) {
     return void 0;
   }
   const isRequest = typeof m.id === "string" || typeof m.id === "number";
+  const version = requestVersion(params);
+  if (version !== void 0 && !STATELESS.includes(version) && m.method !== "server/discover") {
+    if (!isRequest) return void 0;
+    const data = { supported: STATELESS, requested: version };
+    return { jsonrpc: "2.0", id: m.id, error: { code: UNSUPPORTED_VERSION, message: `unsupported protocol version: ${version}`, data } };
+  }
+  const stateless = version !== void 0 || m.method === "server/discover";
   const abort = new AbortController();
   const entry = { abort, ctx: contextFor(params, abort, notify) };
   if (isRequest) session.inflight.set(m.id, entry);
   try {
     const result = await dispatch(m.method, params, entry.ctx, session);
     if (abort.signal.aborted && abort.signal.reason === "cancelled") return void 0;
-    return isRequest ? { jsonrpc: "2.0", id: m.id, result } : void 0;
+    return isRequest ? { jsonrpc: "2.0", id: m.id, result: stateless ? stamp2(m.method, result) : result } : void 0;
   } catch (e) {
     if (!isRequest || abort.signal.aborted && abort.signal.reason === "cancelled") return void 0;
-    const code = e instanceof RpcError ? e.code : -32603;
+    let code = e instanceof RpcError ? e.code : -32603;
+    if (stateless && code === -32002) code = -32602;
     return { jsonrpc: "2.0", id: m.id, error: { code, message: e.message } };
   } finally {
     if (isRequest && session.inflight.get(m.id) === entry) session.inflight.delete(m.id);
@@ -7788,7 +7902,7 @@ var DEFAULT_PORT = 7878;
 var DAY_MS = 24 * 3600 * 1e3;
 var PERIODS = { day: 1, week: 7, month: 30, half: 182, all: Infinity };
 var SCAN = 400;
-var RUN_ID3 = /^\d{8}-\d{6}-[0-9a-f]{4}$/;
+var RUN_ID4 = /^\d{8}-\d{6}-[0-9a-f]{4}$/;
 var LOCAL_HOST = /^(127\.0\.0\.1|localhost|\[::1\]):\d+$/i;
 var oneLine4 = (s, max) => {
   const t = s.replace(/\s+/g, " ").trim();
@@ -7802,9 +7916,9 @@ function findings(m) {
 }
 var canDiscard = (m) => m.mode === "isolate" && !isActive(m.state) && !m.applied && !m.discarded;
 function groupAction(group, verb) {
-  const metas = groupIds(group).map((id2) => freshMeta(id2));
+  const metas2 = groupIds(group).map((id2) => freshMeta(id2));
   let done = 0;
-  for (const m of metas) {
+  for (const m of metas2) {
     try {
       if (verb === "stop" && isActive(m.state) && stopRun(m.id)) done++;
       if (verb === "discard" && canDiscard(m)) {
@@ -7844,7 +7958,7 @@ function toRun(m) {
 function dashState(opts = {}) {
   const limit = Math.min(Math.max(opts.limit ?? 40, 1), 200);
   const scanned = [];
-  const metas = [];
+  const metas2 = [];
   const groups = /* @__PURE__ */ new Set();
   for (const id2 of listRunIds().slice(-SCAN).reverse()) {
     let m;
@@ -7856,10 +7970,10 @@ function dashState(opts = {}) {
     scanned.push(m);
     if (m.group) groups.add(m.group);
     if (opts.group && m.group !== opts.group) continue;
-    metas.push(m);
+    metas2.push(m);
   }
-  const whole = new Set(metas.slice(0, limit).flatMap((m) => m.group ? [m.group] : []));
-  const runs = metas.filter((m, i) => i < limit || m.group && whole.has(m.group)).map(toRun);
+  const whole = new Set(metas2.slice(0, limit).flatMap((m) => m.group ? [m.group] : []));
+  const runs = metas2.filter((m, i) => i < limit || m.group && whole.has(m.group)).map(toRun);
   const now = Date.now();
   settleLedger(scanned);
   const ledger = readLedger();
@@ -7869,7 +7983,7 @@ function dashState(opts = {}) {
     price: primaryPrice().name,
     running: runs.filter((r) => r.state === "running" || r.state === "queued").length,
     finished: per(
-      (days2) => opts.group ? metas.filter((m) => m.state === "done" && !m.auditOf && within(m.endedAt, days2)).length : ledger.filter((e) => e.state === "done" && within(e.at, days2)).length
+      (days2) => opts.group ? metas2.filter((m) => m.state === "done" && !m.auditOf && within(m.endedAt, days2)).length : ledger.filter((e) => e.state === "done" && within(e.at, days2)).length
     ),
     saved: per((days2) => totals(ledger.filter((e) => within(e.at, days2))).saved),
     groups: [...groups].sort(),
@@ -7879,7 +7993,7 @@ function dashState(opts = {}) {
 var TASK_MAX = 6e3;
 var PATCH_LINES = 300;
 function runDetail(id2) {
-  if (!RUN_ID3.test(id2)) return void 0;
+  if (!RUN_ID4.test(id2)) return void 0;
   let m;
   try {
     m = freshMeta(id2);
@@ -7992,7 +8106,7 @@ function handler(touch2, token) {
     if (!m) return json(res, 404, { error: "not found" });
     let meta;
     try {
-      if (!RUN_ID3.test(m[1])) throw new Error("bad id");
+      if (!RUN_ID4.test(m[1])) throw new Error("bad id");
       meta = freshMeta(m[1]);
     } catch {
       return json(res, 404, { error: "no such run" });
@@ -8036,7 +8150,7 @@ function handler(touch2, token) {
         state: q.get("state") || void 0,
         group: q.get("group") || void 0,
         sinceMs: days2 > 0 ? Date.now() - days2 * 864e5 : void 0,
-        beforeId: RUN_ID3.test(q.get("before") ?? "") ? q.get("before") : void 0,
+        beforeId: RUN_ID4.test(q.get("before") ?? "") ? q.get("before") : void 0,
         limit: Number(q.get("limit") ?? 30) || 30
       }));
     }
@@ -8322,6 +8436,7 @@ data: ${JSON.stringify(msg)}
     const headers = {};
     let kept;
     const single = parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : void 0;
+    if (!sid && single && (single.method === "server/discover" || requestVersion(single.params) !== void 0)) return serveStateless(res, parsed);
     if (single?.method === "initialize") {
       if (sid) drop(sessions, sid);
       if (sessions.size >= MAX_SESSIONS && !evictIdle(sessions)) return reply(res, 503, failure9(-32e3, `${MAX_SESSIONS} sessions are busy with requests: try again when one ends`));
@@ -8353,6 +8468,30 @@ data: ${JSON.stringify(msg)}
     kept.lastSeen = Date.now();
     res.end();
   };
+}
+async function serveStateless(res, parsed) {
+  const session = newSession();
+  res.once("close", () => endSession(session));
+  try {
+    if (!wantsStream(parsed)) {
+      const out2 = await handlePayload(session, parsed, () => {
+      });
+      const status = out2 && !Array.isArray(out2) && out2.error?.code === -32022 ? 400 : 200;
+      return out2 === void 0 ? reply(res, 202, void 0) : reply(res, status, out2);
+    }
+    res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache" });
+    const event = (msg) => {
+      if (!res.writableEnded && !res.destroyed) res.write(`event: message
+data: ${JSON.stringify(msg)}
+
+`);
+    };
+    const out = await handlePayload(session, parsed, event);
+    if (out !== void 0) event(out);
+    res.end();
+  } finally {
+    endSession(session);
+  }
 }
 async function serveMcpHttp(opts) {
   const { token, from } = mcpToken();
@@ -9308,12 +9447,12 @@ function why(m) {
   return parts.join(" \xB7 ");
 }
 function settleRace(ids) {
-  const metas = ids.map((id2) => freshMeta(id2));
-  if (metas.some((m) => isActive(m.state))) return void 0;
-  if (metas.every((m) => m.racePlace)) {
-    return metas.sort((a, b) => a.racePlace - b.racePlace).map((m) => ({ meta: m, place: m.racePlace, why: why(m) }));
+  const metas2 = ids.map((id2) => freshMeta(id2));
+  if (metas2.some((m) => isActive(m.state))) return void 0;
+  if (metas2.every((m) => m.racePlace)) {
+    return metas2.sort((a, b) => a.racePlace - b.racePlace).map((m) => ({ meta: m, place: m.racePlace, why: why(m) }));
   }
-  const ranked = [...metas].sort(compare);
+  const ranked = [...metas2].sort(compare);
   const winner = ranked[0].state === "done" && ranked[0].changes?.length ? ranked[0] : void 0;
   return ranked.map((m, i) => {
     m.racePlace = i + 1;
@@ -9391,10 +9530,10 @@ function raceSize(v) {
   return Number(v);
 }
 async function runRace(p, opts, size) {
-  const metas = startRace(opts, size);
-  const group = metas[0].group;
-  const ids = metas.map((m) => m.id);
-  const started = [`pitroom race "${group}": ${size} workers make the same change, each in an isolated copy`, ...metas.map((m) => `   ${m.id}  ${describeRacer(m)}`)];
+  const metas2 = startRace(opts, size);
+  const group = metas2[0].group;
+  const ids = metas2.map((m) => m.id);
+  const started = [`pitroom race "${group}": ${size} workers make the same change, each in an isolated copy`, ...metas2.map((m) => `   ${m.id}  ${describeRacer(m)}`)];
   if (has(p, "bg")) {
     console.log(has(p, "json") ? JSON.stringify({ group, runs: ids }, null, 2) : [...started, `   live:    pitroom watch -g ${group}`, `   results: pitroom wait -g ${group}   (names the winner)`].join("\n"));
     return 0;
@@ -9578,13 +9717,13 @@ function cmdCrew(p) {
     throw new UserError("start plan tasks with pitroom run -i --plan PLAN --step N --bg (they share the plan's group)");
   }
   const group = flag(p, "group") ?? `crew-${(/* @__PURE__ */ new Date()).toISOString().slice(11, 19).replace(/:/g, "")}`;
-  const metas = tasks.map((task) => startInBackground(prepareRun({ ...runOptions(p, task), group })));
+  const metas2 = tasks.map((task) => startInBackground(prepareRun({ ...runOptions(p, task), group })));
   if (has(p, "json")) {
-    console.log(JSON.stringify({ group, runs: metas.map((m) => ({ id: m.id, mode: m.mode, task: m.task })) }, null, 2));
+    console.log(JSON.stringify({ group, runs: metas2.map((m) => ({ id: m.id, mode: m.mode, task: m.task })) }, null, 2));
     return 0;
   }
-  console.log(`pitroom crew "${group}": ${metas.length} ${metas[0].mode} workers started (max ${effective().maxParallel.value} at once)`);
-  for (const m of metas) console.log(`   ${m.id}  ${m.task.replace(/\s+/g, " ").slice(0, 70)}`);
+  console.log(`pitroom crew "${group}": ${metas2.length} ${metas2[0].mode} workers started (max ${effective().maxParallel.value} at once)`);
+  for (const m of metas2) console.log(`   ${m.id}  ${m.task.replace(/\s+/g, " ").slice(0, 70)}`);
   console.log(`   live:    pitroom watch -g ${group}        (agents: add --json)
    results: pitroom wait -g ${group}`);
   return 0;
@@ -9604,9 +9743,9 @@ async function cmdEval(p) {
   );
   if (!has(p, "json")) console.error(`pitroom eval "${group}": ${questions.length} questions \xD7 ${workers.length} worker${workers.length === 1 ? "" : "s"} started (pitroom watch -g ${group})`);
   const rounds = Math.ceil(started.length / effective().maxParallel.value);
-  const { metas } = await waitMany(started.map((s) => s.meta.id), { any: false, timeoutMs: (base2.timeoutSec * rounds + 120) * 1e3 });
+  const { metas: metas2 } = await waitMany(started.map((s) => s.meta.id), { any: false, timeoutMs: (base2.timeoutSec * rounds + 120) * 1e3 });
   const rows = started.map((s, i) => {
-    const m = metas[i];
+    const m = metas2[i];
     const answer = readRunFile(m.id, "summary.md") ?? "";
     const res = m.state === "done" ? scoreAnswer(s.q, truths.get(s.q.id), answer, root) : { score: 0, got: `(${m.state})` };
     const seconds = m.endedAt ? Math.round((Date.parse(m.endedAt) - Date.parse(m.startedAt)) / 1e3) : void 0;
@@ -9626,9 +9765,9 @@ function selectIds(p, fallback) {
 }
 function cmdStatus(p) {
   if (flag(p, "group") || p.positional.length > 1) {
-    const metas = selectIds(p, () => []).map((id2) => freshMeta(id2));
-    console.log(table(metas));
-    return metas.some((m) => isActive(m.state)) ? 75 : 0;
+    const metas2 = selectIds(p, () => []).map((id2) => freshMeta(id2));
+    console.log(table(metas2));
+    return metas2.some((m) => isActive(m.state)) ? 75 : 0;
   }
   const meta = freshMeta(resolveRun(p.positional[0]));
   console.log(isActive(meta.state) ? progress(meta) : formatReport(meta));
@@ -9636,13 +9775,13 @@ function cmdStatus(p) {
 }
 async function cmdWait(p) {
   const ids = selectIds(p, () => [resolveRun(void 0)]);
-  const { metas, timedOut } = await waitMany(ids, {
+  const { metas: metas2, timedOut } = await waitMany(ids, {
     any: has(p, "any"),
     timeoutMs: parseDuration(flag(p, "timeout") ?? "540") * 1e3
   });
-  const finished = metas.filter((m) => TERMINAL.includes(m.state));
-  const pending = metas.filter((m) => isActive(m.state));
-  if (flag(p, "group") && !pending.length && metas.every((m) => m.race)) return printRace(p, ids);
+  const finished = metas2.filter((m) => TERMINAL.includes(m.state));
+  const pending = metas2.filter((m) => isActive(m.state));
+  if (flag(p, "group") && !pending.length && metas2.every((m) => m.race)) return printRace(p, ids);
   const parts = finished.map(
     (m) => has(p, "brief") ? `pitroom ${m.state} \xB7 ${m.id} \xB7 ${headline(m) || m.error || m.task}` : formatReport(m)
   );
@@ -9651,7 +9790,7 @@ async function cmdWait(p) {
     const again = flag(p, "group") ? `-g ${flag(p, "group")}` : pending.map((m) => m.id).join(" ");
     parts.push(`\u2500\u2500 ${pending.length} still active: pitroom wait ${again}`);
   }
-  console.log(parts.join(metas.length > 1 && !has(p, "brief") ? "\n\n\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\n\n" : "\n"));
+  console.log(parts.join(metas2.length > 1 && !has(p, "brief") ? "\n\n\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\n\n" : "\n"));
   if (pending.length && (timedOut || !has(p, "any"))) return 75;
   return finished.map(exitCodeFor).find((c) => c !== 0) ?? 0;
 }
@@ -9664,7 +9803,7 @@ async function cmdWatch(p) {
     return 0;
   }
   const brief2 = has(p, "brief");
-  const { metas, timedOut } = await watch(group ? () => groupIds(group) : () => initial, {
+  const { metas: metas2, timedOut } = await watch(group ? () => groupIds(group) : () => initial, {
     json: !brief2 && (has(p, "json") || !process.stdout.isTTY),
     brief: brief2,
     intervalMs: parseDuration(flag(p, "interval") ?? "2") * 1e3,
@@ -9672,7 +9811,7 @@ async function cmdWatch(p) {
     write: (s) => process.stdout.write(s)
   });
   if (timedOut) return 75;
-  return metas.some((m) => m.state !== "done") ? 1 : 0;
+  return metas2.some((m) => m.state !== "done") ? 1 : 0;
 }
 async function cmdDash(p) {
   const port = flag(p, "port");
@@ -9750,12 +9889,12 @@ function cmdLs(p) {
   const group = flag(p, "group");
   let ids = group ? groupIds(group) : listRunIds();
   if (has(p, "running")) ids = ids.filter((id2) => isActive(freshMeta(id2).state));
-  const metas = ids.slice(-20).map((id2) => freshMeta(id2));
-  if (!metas.length) {
+  const metas2 = ids.slice(-20).map((id2) => freshMeta(id2));
+  if (!metas2.length) {
     console.log(has(p, "running") ? "nothing is running" : "no runs yet");
     return 0;
   }
-  console.log(table(metas));
+  console.log(table(metas2));
   return 0;
 }
 function cmdApply(p) {

@@ -59,7 +59,7 @@ test('mcp: the handshake negotiates a version, tools are listed with schemas and
     assert.match(init.result.instructions, /pitroom_run/);
     assert.deepEqual(init.result.capabilities, { tools: { listChanged: false }, resources: { listChanged: true, subscribe: true }, prompts: { listChanged: false } });
     assert.equal((await c.rpc('initialize', { protocolVersion: '2024-11-05' })).result.protocolVersion, '2024-11-05', 'an older version it knows');
-    assert.equal((await c.rpc('initialize', { protocolVersion: '1999-01-01' })).result.protocolVersion, '2025-06-18', 'an unknown one gets the latest');
+    assert.equal((await c.rpc('initialize', { protocolVersion: '1999-01-01' })).result.protocolVersion, '2025-11-25', 'an unknown one gets the latest');
 
     c.raw(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }));
     assert.deepEqual((await c.rpc('ping', {})).result, {});

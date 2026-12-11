@@ -365,3 +365,28 @@ test('mcp http: a second GET replaces the first stream, and DELETE closes the op
     await h.close();
   }
 });
+
+test('mcp http 2026-07-28: a request that names its version needs no session; an unknown version is a 400', async () => {
+  const s = sandbox();
+  const h = await serve(s);
+  const meta = (v) => ({ 'io.modelcontextprotocol/protocolVersion': v, 'io.modelcontextprotocol/clientCapabilities': {} });
+  try {
+    const discover = await h.post({ jsonrpc: '2.0', id: h.nextId(), method: 'server/discover', params: { _meta: meta('2026-07-28') } });
+    assert.equal(discover.status, 200);
+    assert.equal(discover.headers.get('mcp-session-id'), null, 'no session is made');
+    assert.deepEqual((await discover.json()).result.supportedVersions, ['2026-07-28']);
+
+    const tools = await (await h.post({ jsonrpc: '2.0', id: h.nextId(), method: 'tools/list', params: { _meta: meta('2026-07-28') } })).json();
+    assert.equal(tools.result.resultType, 'complete');
+    assert.ok(tools.result.tools.some((t) => t.name === 'pitroom_run'));
+
+    const old = await h.post({ jsonrpc: '2.0', id: h.nextId(), method: 'tools/list', params: { _meta: meta('2099-01-01') } });
+    assert.equal(old.status, 400);
+    assert.equal((await old.json()).error.code, -32022);
+
+    const noVersion = await h.post({ jsonrpc: '2.0', id: h.nextId(), method: 'tools/list', params: {} });
+    assert.equal(noVersion.status, 400, 'without a version it is still a session request, and there is no session');
+  } finally {
+    await h.close();
+  }
+});

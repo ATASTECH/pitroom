@@ -4,12 +4,15 @@ import { effective } from '../core/config.js';
 import { groupIds } from '../core/group.js';
 import { progress } from '../core/report.js';
 import { freshMeta, isActive } from '../core/store.js';
+import type { TaskTarget } from './mcp-tasks.js';
 
 export type Json = Record<string, unknown>;
 
 export interface ToolResult {
   text: string;
   isError?: boolean;
+  /** The runs are still going and the client takes tasks: answer with a task for them instead (see mcp-tasks.ts). */
+  task?: TaskTarget;
 }
 
 /** What a tool call can do besides returning: say how far it is, and notice that the client gave up. */
@@ -19,6 +22,8 @@ export interface Ctx {
   signal: AbortSignal;
   /** A progress message; reaches the client only when it asked for progress on this request. */
   progress(message: string): void;
+  /** The client takes a task for a long call (MCP Tasks): a wait ends after a moment and the runs become a task. */
+  tasks?: boolean;
 }
 
 export interface Tool {
@@ -35,6 +40,8 @@ export const DEFAULT_WAIT = 50;
 export const MAX_WAIT = 540;
 export const MAX_TASKS = 20;
 const PROGRESS_EVERY_MS = 5000;
+/** How long a call from a client that takes tasks waits before its runs become a task: a cached or quick answer still comes back whole. */
+const TASK_WAIT = 3;
 
 export class ToolError extends Error {}
 
@@ -164,6 +171,7 @@ function trackProgress(ctx: Ctx, ids: () => string[]): () => void {
 }
 
 export async function waitFor(ids: string[], seconds: number, ctx: Ctx, group?: string): Promise<ToolResult> {
+  if (ctx.tasks) seconds = Math.min(seconds, TASK_WAIT);
   const args = group ? ['wait', '-g', group, '--timeout', String(seconds)] : ['wait', ...ids, '--timeout', String(seconds)];
   const done = trackProgress(ctx, () => (group ? groupIds(group) : ids));
   let r: Ran;
@@ -171,6 +179,10 @@ export async function waitFor(ids: string[], seconds: number, ctx: Ctx, group?: 
     r = await pit(args, (seconds + 60) * 1000, ctx.signal);
   } finally {
     done();
+  }
+  // a task names full run ids (mcp-tasks.ts); a wait on ids written some other way stays a plain wait
+  if (ctx.tasks && r.code === 75 && (group || ids.every((id) => /^\d{8}-\d{6}-[0-9a-f]{4}$/.test(id)))) {
+    return { text: '', task: group ? { group } : { runs: ids } };
   }
   const again = group ? `{"group": "${group}"}` : `{"runs": ${JSON.stringify(ids)}}`;
   return asResult(r, `Not finished yet: call pitroom_wait with ${again} (waitSeconds up to ${MAX_WAIT}); pitroom_stop ends it.`);
@@ -245,6 +257,7 @@ export async function startAndWait(start: string[], seconds: number, ctx: Ctx, t
   // the dashboard comes up while a long run runs, so the user can watch from the first seconds
   const dash = cached ? Promise.resolve(undefined) : dashIfSlow(() => [id]);
   const waited = await waitFor([id], seconds, ctx);
+  if (waited.task) return waited; // the client follows it as a task; the dashboard still comes up for a long one
   const result = withLiveView(waited, waited.text.includes('Not finished yet') ? await dash : undefined);
   if (cancelled(ctx) && !cached) await stopQuietly(['stop', id]);
   // the earlier answer to the same question on the same code: say so, it is not a new run
@@ -264,6 +277,7 @@ export async function startCrew(flags: string[], tasks: string[], seconds: numbe
   }
   const dash = dashIfSlow(() => groupIds(group));
   const waited = await waitFor([], seconds, ctx, group);
+  if (waited.task) return waited;
   const result = withLiveView(waited, waited.text.includes('Not finished yet') ? await dash : undefined);
   if (cancelled(ctx)) await stopQuietly(['stop', '-g', group]);
   return result;
