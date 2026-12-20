@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.30.1
 
 ### Workers
 - **Antigravity workers are signed in again with agy 1.6.** agy 1.6 reads the sign-in only while an empty marker file, `~/.gemini/antigravity-unified-session`, says the account has a unified session (the token itself stays in the keychain on macOS). A worker's own home had no such file, so every Antigravity run failed with `authentication failed or timed out` and asked to sign in, although you were signed in. The marker is now linked into each worker home, like the keychain folder: signing out removes yours and the worker is signed out too, signing in again brings it back. Elsewhere than macOS agy's new token file (`~/.gemini/jetski-standalone-oauth-token`) is linked in as well, and denied to the worker's file tools (not yet checked on Linux).
