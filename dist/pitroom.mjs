@@ -527,6 +527,8 @@ function agy(args, timeout = 3e4) {
 var dataDir = (h) => path5.join(h, ".gemini", "antigravity-cli");
 var userDir = () => dataDir(os3.homedir());
 var TOKEN = "antigravity-oauth-token";
+var UNIFIED_SESSION = "antigravity-unified-session";
+var STANDALONE_TOKEN = "jetski-standalone-oauth-token";
 var HOME_SECRETS = [".ssh", ".aws", ".gnupg", ".netrc", ".docker", ".kube", ".config/gcloud", ".config/gh", ".gemini", "Library/Keychains"];
 function denyCommandRules() {
   const subcommands = FORBIDDEN_COMMANDS.filter((c) => c.startsWith("git ")).map((c) => c.slice(4));
@@ -585,8 +587,9 @@ function workerSettings(workspace, workerHome4, reads = [], writes = false) {
     ...findSecretFiles(workspace).map((f) => path5.join(workspace, f)),
     ...reads.flatMap((r) => r.secrets),
     ...HOME_SECRETS.map((f) => path5.join(os3.homedir(), f)).filter((p) => fs6.existsSync(p)),
-    // the keychain link of the worker's own home
-    path5.join(workerHome4, "Library")
+    // the sign-in links of the worker's own home: the keychain folder and agy's token file
+    path5.join(workerHome4, "Library"),
+    path5.join(workerHome4, ".gemini", STANDALONE_TOKEN)
   ];
   return {
     ...baseSettings(),
@@ -765,6 +768,8 @@ function workerHome(workspace, reads = [], writes = false) {
   } else {
     linkInto(dataDir(dir), path5.join(userDir(), TOKEN));
   }
+  linkInto(path5.join(dir, ".gemini"), path5.join(os3.homedir(), ".gemini", UNIFIED_SESSION));
+  if (process.platform !== "darwin") linkInto(path5.join(dir, ".gemini"), path5.join(os3.homedir(), ".gemini", STANDALONE_TOKEN));
   const shared = path5.join(root, SHARED);
   for (const rel of SHARED_CACHES[process.platform] ?? []) shareCache(dir, shared, rel);
   for (const rel of NO_LONGER_SHARED[process.platform] ?? []) unshare(dir, shared, rel);

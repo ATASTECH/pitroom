@@ -42,6 +42,13 @@ const dataDir = (h: string) => path.join(h, '.gemini', 'antigravity-cli');
 const userDir = () => dataDir(os.homedir());
 
 const TOKEN = 'antigravity-oauth-token';
+/**
+ * Since agy 1.6 the sign-in is read only while this empty file in ~/.gemini marks a unified session (with it the
+ * token comes from the keychain on macOS); without it a worker's home is "not logged into Antigravity".
+ */
+const UNIFIED_SESSION = 'antigravity-unified-session';
+/** Where agy 1.6 keeps the sign-in as a file (~/.gemini), for systems without a keychain. */
+const STANDALONE_TOKEN = 'jetski-standalone-oauth-token';
 
 /** Secrets outside any workspace that a worker never reads, as paths under the user's home. */
 const HOME_SECRETS = ['.ssh', '.aws', '.gnupg', '.netrc', '.docker', '.kube', '.config/gcloud', '.config/gh', '.gemini', 'Library/Keychains'];
@@ -121,8 +128,9 @@ export function workerSettings(workspace: string, workerHome: string, reads: Out
     ...findSecretFiles(workspace).map((f) => path.join(workspace, f)),
     ...reads.flatMap((r) => r.secrets),
     ...HOME_SECRETS.map((f) => path.join(os.homedir(), f)).filter((p) => fs.existsSync(p)),
-    // the keychain link of the worker's own home
+    // the sign-in links of the worker's own home: the keychain folder and agy's token file
     path.join(workerHome, 'Library'),
+    path.join(workerHome, '.gemini', STANDALONE_TOKEN),
   ];
   return {
     ...baseSettings(),
@@ -388,6 +396,10 @@ function workerHome(workspace: string, reads: OutsideRead[] = [], writes = false
   } else {
     linkInto(dataDir(dir), path.join(userDir(), TOKEN));
   }
+  // agy 1.6 reads the sign-in only while ~/.gemini marks a unified session: the user's marker is linked in, so
+  // signing out (which removes it) leaves a dangling link here, read as signed out, and signing in again repairs it
+  linkInto(path.join(dir, '.gemini'), path.join(os.homedir(), '.gemini', UNIFIED_SESSION));
+  if (process.platform !== 'darwin') linkInto(path.join(dir, '.gemini'), path.join(os.homedir(), '.gemini', STANDALONE_TOKEN));
   const shared = path.join(root, SHARED);
   for (const rel of SHARED_CACHES[process.platform] ?? []) shareCache(dir, shared, rel);
   for (const rel of NO_LONGER_SHARED[process.platform] ?? []) unshare(dir, shared, rel);

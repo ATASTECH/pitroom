@@ -531,6 +531,28 @@ test('antigravity: the parser keeps an answer after a retried error, and steps w
   assert.equal(refused.usage.denied, 1);
 });
 
+test('antigravity: agy 1.6\'s unified-session marker is linked into the worker home, so the sign-in is read there', { skip: process.platform === 'win32' && 'HOME is not the home on Windows' }, () => {
+  const b = getBackend('antigravity');
+  const realHome = process.env.HOME;
+  const fakeHome = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-user-'));
+  fs.mkdirSync(path.join(fakeHome, '.gemini'));
+  const marker = path.join(fakeHome, '.gemini', 'antigravity-unified-session');
+  fs.writeFileSync(marker, '');
+  process.env.HOME = fakeHome;
+  try {
+    const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-marker-ws-'));
+    const home = b.invocation(request({ cwd })).env.HOME;
+    const linked = path.join(home, '.gemini', 'antigravity-unified-session');
+    assert.equal(fs.readlinkSync(linked), marker, 'without it agy 1.6 says "not logged into Antigravity"');
+    // signing out removes the user's marker: the link is dropped at the next run, so the worker is signed out too
+    fs.rmSync(marker);
+    b.invocation(request({ cwd }));
+    assert.throws(() => fs.lstatSync(linked));
+  } finally {
+    process.env.HOME = realHome;
+  }
+});
+
 test('antigravity: what the task names outside the workspace is readable, minus its secrets; the project\'s paths point at the copy', () => {
   const b = getBackend('antigravity');
   const workspace = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-ws-'));
